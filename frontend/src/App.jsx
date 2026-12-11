@@ -24,7 +24,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Plus, Trash2, RotateCcw, Check, Loader2, ChevronLeft, ChevronRight,
   ChevronDown, TrendingUp, Landmark, PiggyBank, Wallet, Receipt, History, Link2,
-  Copy, Sun, Moon,
+  Copy, Sun, Moon, LogOut,
   Calculator, Github, GripVertical, Building2, CalendarClock, AlertTriangle, Printer,
   MoreHorizontal, CalendarDays, Waypoints, ArrowLeftRight, Search, X, Users, StickyNote, Table2, Mail, FileText, Send,
 } from "lucide-react";
@@ -300,7 +300,7 @@ function buildCashflow(cur, calc, detail) {
 /* ----------------------------------------------------------------
    App
 ------------------------------------------------------------------- */
-export default function App() {
+export default function App({ user = null, onSignOut = null }) {
   const [data, setData] = useState(freshData);
   const [reportOpen, setReportOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -1286,9 +1286,18 @@ export default function App() {
         <header style={St.header} className="appHeader">
           <div style={St.headerTop}>
             <h1 style={St.h1} className="appTitle">{APP_TITLE}</h1>
-            <button type="button" onClick={toggleTheme} style={St.themeBtn} aria-label={t(LANG, "themeToggle", { theme: theme === "dark" ? TXT.themeLight : TXT.themeDark })}>
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} <span className="themeLabel">{theme === "dark" ? TXT.themeLight : TXT.themeDark}</span>
-            </button>
+            <div style={St.headerActions}>
+              <button type="button" onClick={toggleTheme} style={St.themeBtn} aria-label={t(LANG, "themeToggle", { theme: theme === "dark" ? TXT.themeLight : TXT.themeDark })}>
+                {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} <span className="themeLabel">{theme === "dark" ? TXT.themeLight : TXT.themeDark}</span>
+              </button>
+              {onSignOut && (
+                // Wait for pending changes: signing out leaves the page.
+                <button type="button" onClick={onSignOut} disabled={!saved} style={{ ...St.themeBtn, ...(saved ? {} : { opacity: 0.6, cursor: "wait" }) }}
+                  title={user ? t(LANG, "signedInAs", { user: user.name || user.username }) : undefined} aria-label={TXT.signOut}>
+                  <LogOut size={16} /> <span className="themeLabel">{TXT.signOut}</span>
+                </button>
+              )}
+            </div>
           </div>
           <div style={St.navRow}>
             <div style={St.toggle} className="viewTabs" role="group" aria-label={TXT.viewToggleAria}>
@@ -4037,6 +4046,7 @@ const St = {
 
   header: { padding: "8px 4px 16px" },
   headerTop: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" },
+  headerActions: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
   eyebrow: { fontSize: 12, letterSpacing: "0.14em", color: C.muted, fontWeight: 600 },
   titleRow: { display: "flex", alignItems: "center", gap: 10, marginTop: 6 },
   h1: { fontFamily: "'Inter', system-ui, sans-serif", fontSize: 32, lineHeight: 1.05, margin: 0, fontWeight: 800, letterSpacing: "-0.02em" },

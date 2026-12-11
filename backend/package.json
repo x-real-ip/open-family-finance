@@ -6,12 +6,16 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test \"report/*.test.js\""
+    "test": "node --test \"report/*.test.js\" \"*.test.js\""
   },
   "dependencies": {
     "express": "^4.19.2",
     "nodemailer": "^10.0.0",
     "pdfkit": "^0.17.2",
-    "pg": "^8.12.0"
+    "pg": "^8.12.0",
+    "openid-client": "^6.9.1"
+  },
+  "devDependencies": {
+    "oidc-provider": "^9.15.1"
   }
 }

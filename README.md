@@ -87,8 +87,9 @@ numbers evolve over time.
   paperless instance on expenses, government support and savings entries, or
   just type your own, and jump straight to the most recent document paperless
   has for it. See [Paperless-ngx integration](#paperless-ngx-integration).
-- **Self-hosted**: a small Express API backed by Postgres, with an optional
-  bearer-token to lock down access.
+- **Self-hosted**: a small Express API backed by Postgres. Sign in through
+  Authentik or another OpenID Connect provider, or lock it down with a bearer
+  token. See [Signing in](#signing-in).
 
 ## Screenshots
 
@@ -163,7 +164,15 @@ All configuration is done through environment variables — see
 | `POSTGRES_USER`       | —                        | Postgres username |
 | `POSTGRES_PASSWORD`   | —                        | Postgres password |
 | `POSTGRES_DB`         | —                        | Postgres database name |
-| `API_TOKEN`           | *(unset = API is open)* | Optional bearer token required on every `/api` request, shared between the frontend and backend |
+| `AUTH_MODE`           | `token` if `API_TOKEN` is set, else `none` | `none`, `token` or `oidc`. See [Signing in](#signing-in) |
+| `API_TOKEN`           | *(unset = API is open)* | `token` mode: bearer token required on every `/api` request, shared between the frontend and backend |
+| `APP_URL`             | —                        | `oidc` mode: the address the app is reached at, e.g. `https://finance.example.com`. Backend |
+| `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | — | `oidc` mode: the provider and this app's client. Backend |
+| `OIDC_SCOPES`         | `openid profile email`   | `oidc` mode: scopes to ask for. Backend |
+| `OIDC_PROVIDER_NAME`  | `Authentik`              | `oidc` mode: name on the sign-in button. Backend |
+| `ALLOWED_USERS`, `ALLOWED_GROUPS` | *(everyone)* | `oidc` mode: optional comma-separated allowlists. `ALLOWED_USERS` matches the username or e-mail address, `ALLOWED_GROUPS` the `groups` claim. Backend |
+| `SESSION_SECRET`      | *(generated, kept in the database)* | `oidc` mode: signs the session cookie. Backend |
+| `SESSION_DAYS`        | `30`                     | `oidc` mode: how long a sign-in lasts. Backend |
 | `LANGUAGE`            | `nl`                     | UI language: `nl` or `en` |
 | `APP_TITLE`           | `Open Family Finance`    | Page title / heading shown in the app |
 | `PAPERLESS_ENABLED`   | `false`                  | Turns the paperless-ngx correspondent integration on, both the backend proxy and the frontend UI (see below) |
@@ -182,6 +191,38 @@ All configuration is done through environment variables — see
 `LANGUAGE`, `APP_TITLE` and `PAPERLESS_ENABLED` are read by the frontend at
 container start (not baked into the build), so the same image can be reused
 for different deployments.
+
+## Signing in
+
+`AUTH_MODE` decides who may use the app:
+
+- `none`: open to anyone who can reach it. Fine behind a VPN or for local use.
+- `token`: every `/api` request needs `Authorization: Bearer <API_TOKEN>`. The
+  frontend gets the token through `env.js`, so anyone who can open the page
+  can read it: this only keeps out tools that don't load the page.
+- `oidc`: the app shows a sign-in screen and signs you in through Authentik or
+  any other OpenID Connect provider (authorization code flow with PKCE). The
+  session is a signed, HTTP-only cookie. Signing out also ends the session at
+  the provider.
+
+### Authentik
+
+1. **Applications → Providers → Create → OAuth2/OpenID Provider**:
+   client type *Confidential*, redirect URI (strict)
+   `https://<your address>/api/auth/oidc/callback`, your default signing key,
+   and the default scopes *openid*, *email* and *profile* (profile includes
+   `groups`).
+2. **Applications → Create**: name *Open Family Finance*, slug
+   `open-family-finance`, with that provider. Bind a group or users to the
+   application to choose who may sign in, or use `ALLOWED_USERS` /
+   `ALLOWED_GROUPS`.
+3. Set on the **backend**: `AUTH_MODE=oidc`, `APP_URL`,
+   `OIDC_ISSUER_URL=https://<authentik>/application/o/open-family-finance/`,
+   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Remove `API_TOKEN` from both
+   containers: in `oidc` mode it is not used.
+
+If Authentik's certificate comes from your own CA, give the backend that CA
+with `NODE_EXTRA_CA_CERTS`.
 
 ## Paperless-ngx integration
 

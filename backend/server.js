@@ -23,11 +23,17 @@
  *   GET  /api/report/pdf?month=YYYY-MM    -> application/pdf (from the saved state)
  *   POST /api/report/send { month }       -> status | 400/503
  *
- * Optional bearer auth: set API_TOKEN and send "Authorization: Bearer <token>".
+ * Authentication (see auth.js): AUTH_MODE none, token (API_TOKEN as a bearer
+ * token) or oidc (login through Authentik or another OpenID provider).
+ *   GET  /api/auth/me                    -> { mode, user, providerName }
+ *   GET  /api/auth/oidc/login            -> redirect to the provider
+ *   GET  /api/auth/oidc/callback         -> sets the session cookie, redirect to /
+ *   POST /api/auth/logout                -> { redirect } (the provider's sign-out URL, or null)
  * Startup retries the database connection, so boot order does not matter.
  */
 import express from "express";
 import { pool, initDb } from "./db.js";
+import { authRoutes, initAuth, requireAuth } from "./auth.js";
 import {
   paperlessEnabled, listCorrespondents, ensureCorrespondent, listDocumentTypes, listTags,
   latestDocumentForCorrespondent, searchDocuments, getDocument,
@@ -40,17 +46,11 @@ const app = express();
 app.use(express.json({ limit: "5mb" }));
 
 const PORT = process.env.PORT || 8080;
-const TOKEN = process.env.API_TOKEN; // optional: simple bearer protection
 
-// Optional token check on all /api routes.
-// /api/health is exempt: Kubernetes probes send no Authorization header,
-// and the endpoint exposes no data.
-app.use("/api", (req, res, next) => {
-  if (!TOKEN) return next();
-  if (req.path === "/health") return next();
-  if (req.headers.authorization === `Bearer ${TOKEN}`) return next();
-  res.status(401).json({ error: "unauthorized" });
-});
+// Every /api route needs a signed-in user, except /api/health (Kubernetes
+// probes, no data) and /api/auth/* (the login itself).
+app.use("/api", requireAuth);
+authRoutes(app);
 
 app.get("/api/health", async (_req, res) => {
   try {
@@ -216,6 +216,7 @@ async function start() {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       await initDb();
+      await initAuth(pool);
       app.listen(PORT, () => console.log(`Open Family Finance API listening on port ${PORT}`));
       startSchedule();
       return;
