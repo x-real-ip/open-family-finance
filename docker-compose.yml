@@ -22,7 +22,14 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      AUTH_MODE: ${AUTH_MODE:-}
       API_TOKEN: ${API_TOKEN}
+      APP_URL: ${APP_URL:-}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      ALLOWED_USERS: ${ALLOWED_USERS:-}
+      ALLOWED_GROUPS: ${ALLOWED_GROUPS:-}
       PORT: 8080
       PAPERLESS_ENABLED: ${PAPERLESS_ENABLED:-false}
       PAPERLESS_URL: ${PAPERLESS_URL:-}

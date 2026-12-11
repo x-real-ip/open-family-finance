@@ -3,9 +3,11 @@
  * but talks to the backend at /api. nginx (production) or the Vite proxy (local)
  * forwards /api to the backend service. No hosts are hardcoded.
  *
- * Optional bearer token: read at runtime from window.__ENV__ (see env.js),
- * which is rendered from the API_TOKEN env var. Must match the backend's
- * API_TOKEN.
+ * Signing in is up to the backend (AUTH_MODE): with "oidc" the browser has a
+ * session cookie, with "token" every request carries the bearer token read at
+ * runtime from window.__ENV__ (see env.js, rendered from the API_TOKEN env var;
+ * it must match the backend's API_TOKEN). A 401 fires UNAUTHORIZED_EVENT, so
+ * the login screen can take over when a session has ended.
  *
  * PAPERLESS_ENABLED gates the paperless-ngx correspondent integration on the
  * frontend. The backend has its own PAPERLESS_ENABLED (plus the paperless
@@ -14,6 +16,7 @@
  * whether the UI for it renders at all.
  */
 const TOKEN = window.__ENV__?.API_TOKEN;
+export const UNAUTHORIZED_EVENT = "off:unauthorized";
 export const PAPERLESS_ENABLED = String(window.__ENV__?.PAPERLESS_ENABLED || "").toLowerCase() === "true";
 
 async function req(method, path, body) {
@@ -24,6 +27,7 @@ async function req(method, path, body) {
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (res.status === 404) return null;
   if (res.status === 204) return null;
   if (!res.ok) {
@@ -108,6 +112,17 @@ export const paperless = {
       console.warn("paperless: could not load document", e);
       return null;
     }
+  },
+};
+
+// Who is signed in, and signing out (see backend/auth.js).
+export const auth = {
+  // { mode: "none" | "token" | "oidc", user: { username, email?, name? } | null, providerName }
+  me: () => req("GET", "/api/auth/me"),
+  // Resolves to the provider's sign-out URL, or null.
+  async logout() {
+    const r = await req("POST", "/api/auth/logout");
+    return r?.redirect ?? null;
   },
 };
 
