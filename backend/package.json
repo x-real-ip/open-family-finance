@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "nodemailer": "^7.0.10",
+    "nodemailer": "^10.0.0",
     "pdfkit": "^0.17.2",
     "pg": "^8.12.0"
   }
