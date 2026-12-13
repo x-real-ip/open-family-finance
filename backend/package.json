@@ -12,7 +12,7 @@
     "express": "^4.19.2",
     "nodemailer": "^10.0.0",
     "openid-client": "^6.9.1",
-    "pdfkit": "^0.17.2",
+    "pdfkit": "^0.21.0",
     "pg": "^8.12.0"
   },
   "devDependencies": {
