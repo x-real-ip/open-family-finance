@@ -12,22 +12,24 @@
  * The frontend never talks to paperless directly — this keeps the paperless
  * API token server-side only.
  */
-const ENABLED = String(process.env.PAPERLESS_ENABLED || "").toLowerCase() === "true";
-const URL_BASE = (process.env.PAPERLESS_URL || "").replace(/\/+$/, "");
-const PUBLIC_URL_BASE = (process.env.PAPERLESS_PUBLIC_URL || process.env.PAPERLESS_URL || "").replace(/\/+$/, "");
-const TOKEN = process.env.PAPERLESS_API_TOKEN;
+import { setting, settingBool } from "./settings.js";
+
+// Read on every call, so a change on the settings page applies at once.
+const urlBase = () => setting("PAPERLESS_URL").replace(/\/+$/, "");
+const publicUrlBase = () => (setting("PAPERLESS_PUBLIC_URL") || setting("PAPERLESS_URL")).replace(/\/+$/, "");
+const token = () => setting("PAPERLESS_API_TOKEN");
 // Ordered, comma-separated document type names, e.g. "Jaaropgave,Jaarafrekening,Factuur,Contract".
 // Earlier entries win; unknown/misspelled names are simply skipped.
-const DOCUMENT_TYPE_PRIORITY = String(process.env.PAPERLESS_DOCUMENT_TYPE_PRIORITY || "")
+const documentTypePriority = () => setting("PAPERLESS_DOCUMENT_TYPE_PRIORITY")
   .split(",").map((s) => s.trim()).filter(Boolean);
 
-export const paperlessEnabled = ENABLED && Boolean(URL_BASE) && Boolean(TOKEN);
+export const paperlessEnabled = () => settingBool("PAPERLESS_ENABLED") && Boolean(urlBase()) && Boolean(token());
 
 async function paperlessFetch(path, options) {
-  const res = await fetch(`${URL_BASE}${path}`, {
+  const res = await fetch(`${urlBase()}${path}`, {
     ...options,
     headers: {
-      Authorization: `Token ${TOKEN}`,
+      Authorization: `Token ${token()}`,
       "Content-Type": "application/json",
       ...options?.headers,
     },
@@ -94,9 +96,10 @@ export async function latestDocumentForCorrespondent(correspondentId, label) {
     const fallback = await mostRecentDocument(base);
     return fallback ? toDocumentResult(fallback, null) : null;
   }
-  if (DOCUMENT_TYPE_PRIORITY.length) {
+  const priority = documentTypePriority();
+  if (priority.length) {
     const types = await listDocumentTypes();
-    for (const wanted of DOCUMENT_TYPE_PRIORITY) {
+    for (const wanted of priority) {
       const type = types.find((t) => t.name.toLowerCase() === wanted.toLowerCase());
       if (!type) continue;
       const doc = await mostRecentDocument(`${base}&document_type__id=${type.id}`);
@@ -139,5 +142,5 @@ export async function getDocument(id) {
 }
 
 function toDocumentResult(doc, documentType) {
-  return { id: doc.id, title: doc.title, created: doc.created, documentType, url: `${PUBLIC_URL_BASE}/documents/${doc.id}` };
+  return { id: doc.id, title: doc.title, created: doc.created, documentType, url: `${publicUrlBase()}/documents/${doc.id}` };
 }

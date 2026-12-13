@@ -66,7 +66,7 @@ export default function AuthGate() {
         window.location.assign(redirect || "/");
       }
     : null;
-  return <App user={me.mode === "oidc" ? me.user : null} onSignOut={signOut} />;
+  return <App user={me.mode === "oidc" ? me.user : null} isAdmin={Boolean(me.admin)} onSignOut={signOut} />;
 }
 
 function LoginScreen({ providerName, error }) {

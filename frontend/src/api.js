@@ -13,7 +13,9 @@
  * frontend. The backend has its own PAPERLESS_ENABLED (plus the paperless
  * URL and token, which never reach the browser) — both must be turned on for
  * the integration to actually work; the frontend flag alone only controls
- * whether the UI for it renders at all.
+ * whether the UI for it renders at all. When the backend's public config
+ * can be read (see main.jsx), it sets this flag to whether the backend can
+ * use paperless, so turning it on or off on the settings page is enough.
  */
 const TOKEN = window.__ENV__?.API_TOKEN;
 export const UNAUTHORIZED_EVENT = "off:unauthorized";
@@ -117,13 +119,22 @@ export const paperless = {
 
 // Who is signed in, and signing out (see backend/auth.js).
 export const auth = {
-  // { mode: "none" | "token" | "oidc", user: { username, email?, name? } | null, providerName }
+  // { mode: "none" | "token" | "oidc", user: { username, email?, name? } | null, admin, providerName }
   me: () => req("GET", "/api/auth/me"),
   // Resolves to the provider's sign-out URL, or null.
   async logout() {
     const r = await req("POST", "/api/auth/logout");
     return r?.redirect ?? null;
   },
+};
+
+// Settings that override the env vars, and the transfer reminder (admins only; see backend/settings.js).
+export const settings = {
+  // { settings: [{ name, group, type, source, value?, env?, default?, set?, envSet?, options? }], reminders, reminderStatus, smtpConfigured }
+  get: () => req("GET", "/api/settings"),
+  // values: { NAME: string } ("" removes an override; a secret left out stays as it is)
+  save: (values, reminders) => req("PUT", "/api/settings", { values, reminders }),
+  sendReminder: () => req("POST", "/api/settings/reminders/send"),
 };
 
 // The monthly e-mail report (built and sent by the backend).

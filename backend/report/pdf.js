@@ -24,8 +24,8 @@ const plain = (s) => FONTS ? String(s) : String(s).replace(/[−–]/g, "-").rep
 const INK = "#111111", MUTED = "#666666", LINE = "#BBBBBB";
 const PAGE = { size: "A4", margins: { top: 48, bottom: 52, left: 44, right: 44 } };
 
-export function renderReportPdf(raw, month, { lang = "nl", appTitle = "" } = {}) {
-  const R = buildReportContent(raw, month, lang);
+export function renderReportPdf(raw, month, { lang = "nl", appTitle = "", timeZone = undefined } = {}) {
+  const R = buildReportContent(raw, month, lang, timeZone);
   const { L } = R;
   const doc = new PDFDocument({ ...PAGE, bufferPages: true, info: { Title: L.t("reportTitle", { month: R.current.title }), Author: appTitle || L.text.appTitle } });
   if (FONTS) { doc.registerFont("regular", FONTS.regular); doc.registerFont("bold", FONTS.bold); }

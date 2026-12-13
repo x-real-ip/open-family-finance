@@ -13,7 +13,7 @@ import en from "../../frontend/src/locales/en.js";
 
 const LOCALES = { nl, en };
 
-export function localeFor(lang) {
+export function localeFor(lang, timeZone = process.env.TZ || "Europe/Amsterdam") {
   const loc = LOCALES[lang] || LOCALES.nl;
   const text = loc.text;
   const t = (key, vars = {}) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v),
@@ -22,8 +22,9 @@ export function localeFor(lang) {
   const eur = (v) => money.format(Number.isFinite(v) ? v : 0);
   const pct = (v) => new Intl.NumberFormat(loc.currencyLocale, { style: "percent", maximumFractionDigits: 1 }).format(v || 0);
   const monthLong = (k) => { const [y, m] = k.split("-").map(Number); return new Intl.DateTimeFormat(loc.dateLocale, { month: "long", year: "numeric" }).format(new Date(y, m - 1, 1)); };
-  const dateTime = (d) => new Intl.DateTimeFormat(loc.dateLocale, { dateStyle: "medium", timeStyle: "short", timeZone: process.env.TZ || "Europe/Amsterdam" }).format(d);
-  return { text, t, eur, pct, monthLong, dateTime };
+  const dayMonth = (k, day) => { const [y, m] = k.split("-").map(Number); return new Intl.DateTimeFormat(loc.dateLocale, { weekday: "long", day: "numeric", month: "long" }).format(new Date(y, m - 1, day)); };
+  const dateTime = (d) => new Intl.DateTimeFormat(loc.dateLocale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(d);
+  return { text, t, eur, pct, monthLong, dayMonth, dateTime };
 }
 
 // Every entry of a month as one flat list, so two months can be compared.
@@ -165,6 +166,7 @@ function transfersOf(data, fig, sel, L) {
     const tick = checks[stop ? `stop|${tr.key}` : tr.key];
     const st = status[tr.key];
     return {
+      key: stop ? `stop|${tr.key}` : tr.key,
       from: nameOf(tr.from), to: nameOf(tr.to), amount: tr.amount, once: once(tr), purpose: purpose(tr),
       ticked: stop ? tick != null : tick != null && Math.abs(num(tick) - tr.amount) < 0.005,
       status: !hasPrevious || stop ? null : st?.kind === "changed" ? L.t("transferStatusChanged", { amount: L.eur(st.previous) }) : st?.kind === "new" ? L.text.transferStatusNew : L.text.transferStatusSame,
@@ -185,10 +187,17 @@ function monthOf(data, key, L) {
     log: (data.log || []).filter((x) => x.month === key).sort((a, b) => a.ts - b.ts) };
 }
 
-// The report for `month`, looking back at the month before it.
-export function buildReportContent(raw, month, lang = "nl") {
+// The transfers of one month as the transfers page shows them (names, tick,
+// day), for the reminder e-mail.
+export function monthTransfers(raw, month, lang = "nl") {
   const data = normalize(raw);
-  const L = localeFor(lang);
+  return transfersOf(data, figuresFor(data.months, month), month, localeFor(lang)).rows;
+}
+
+// The report for `month`, looking back at the month before it.
+export function buildReportContent(raw, month, lang = "nl", timeZone = undefined) {
+  const data = normalize(raw);
+  const L = localeFor(lang, timeZone);
   const current = monthOf(data, month, L);
   const previous = monthOf(data, shiftMonth(month, -1), L);
   const hasPrevious = Object.keys(data.months).some((k) => k < month);

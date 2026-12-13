@@ -177,6 +177,7 @@ gebruikt:
 | `OIDC_SCOPES`           | `openid profile email`     | Modus `oidc`: de scopes die gevraagd worden. Backend |
 | `OIDC_PROVIDER_NAME`    | `Authentik`                | Modus `oidc`: naam op de inlogknop. Backend |
 | `ALLOWED_USERS`, `ALLOWED_GROUPS` | *(iedereen)*     | Modus `oidc`: optionele lijsten, gescheiden door komma's. `ALLOWED_USERS` vergelijkt met gebruikersnaam of e-mailadres, `ALLOWED_GROUPS` met de claim `groups`. Backend |
+| `ADMIN_USERS`, `ADMIN_GROUPS` | *(iedereen die is ingelogd)* | Modus `oidc`: wie de [instellingen](#instellingen-in-de-app) mag openen, vergeleken zoals bij de lijsten hierboven (bijv. `ADMIN_GROUPS=admins`). Bij `none` of `token` mag iedereen. Backend |
 | `SESSION_SECRET`        | *(gegenereerd, bewaard in de database)* | Modus `oidc`: ondertekent de sessiecookie. Backend |
 | `SESSION_DAYS`          | `30`                       | Modus `oidc`: hoe lang een login geldig blijft. Backend |
 | `LANGUAGE`              | `nl`                       | UI-taal: `nl` of `en` |
@@ -197,6 +198,21 @@ gebruikt:
 `LANGUAGE`, `APP_TITLE` en `PAPERLESS_ENABLED` worden door de frontend bij het
 opstarten van de container ingelezen (niet vast gebakken in de build), zodat
 dezelfde image voor verschillende omgevingen hergebruikt kan worden.
+
+### Instellingen in de app
+
+Beheerders (zie `ADMIN_GROUPS`) zien bovenaan een knop *Instellingen*. Daar
+stel je de algemene, Paperless- en SMTP-instellingen uit de tabel hierboven
+in; wat je daar invult, gaat vóór de omgevingsvariabele. Maak een veld leeg
+om de omgevingsvariabele weer te gebruiken. Wachtwoorden en tokens kun je
+invullen, maar ze worden nooit getoond of teruggestuurd. Inloggen
+(`AUTH_MODE`, `OIDC_*`, `ALLOWED_*`, `ADMIN_*`), de database en
+`SESSION_SECRET` stel je alleen via de omgeving in, zodat een foute waarde
+niemand kan buitensluiten. Taal en titel gelden na het herladen van de
+pagina.
+
+De waarden staan in de database (tabel `app_settings`). Wie bij de database
+kan, kan ze lezen, ook wachtwoorden die je in de app hebt ingevuld.
 
 ## Inloggen
 
@@ -280,6 +296,20 @@ de vorige maand (inclusief welke overboekingen zijn afgevinkt).
    de geplande verzending niet.
 
 Zonder `SMTP_HOST` wordt er niets verstuurd, maar de PDF bekijken kan wel.
+
+## Herinnering overboekingen per e-mail
+
+De backend kan een herinnering mailen als een overboeking eraan komt maar
+nog niet is afgevinkt op de pagina *Overboekingen*. Dat geldt voor
+overboekingen met een dag van de maand: vaste lasten naar een rekening en
+vaste periodieke overboekingen naar een subrekening.
+
+Zet het aan in *Instellingen* › *Herinnering overboekingen*, kies hoeveel
+dagen van tevoren (1–14, standaard 3) en vul de ontvangers in. Elke
+overboeking wordt één keer per maand gemeld; de mail noemt alle openstaande
+overboekingen in die periode. *Stuur nu een test* verstuurt wat er nu open
+staat. Hiervoor is SMTP nodig, ingesteld in *Instellingen* of via de
+omgevingsvariabelen.
 
 ## Data & privacy
 

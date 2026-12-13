@@ -27,12 +27,13 @@ import {
   Copy, Sun, Moon, LogOut,
   Calculator, Github, GripVertical, Building2, CalendarClock, AlertTriangle, Printer,
   MoreHorizontal, CalendarDays, Waypoints, ArrowLeftRight, Search, X, Users, StickyNote, Table2, Mail, FileText, Send,
+  Settings as SettingsIcon, BellRing,
 } from "lucide-react";
 import {
   ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell, AreaChart, Area,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, Sankey, Rectangle, Layer,
 } from "recharts";
-import { storage, paperless, report as reportApi, PAPERLESS_ENABLED } from "./api";
+import { storage, paperless, report as reportApi, settings as settingsApi, PAPERLESS_ENABLED } from "./api";
 import { LANG, TXT, t, getRuntimeCurrencyLocale, getRuntimeDateLocale, getRuntimeAppTitle } from "./i18n";
 import {
   DEFAULT_PERSON, DEFAULT_FIGURES, num, round2, clamp01, toMonthly, monthlyOf, monthlyInc,
@@ -300,9 +301,10 @@ function buildCashflow(cur, calc, detail) {
 /* ----------------------------------------------------------------
    App
 ------------------------------------------------------------------- */
-export default function App({ user = null, onSignOut = null }) {
+export default function App({ user = null, isAdmin = false, onSignOut = null }) {
   const [data, setData] = useState(freshData);
   const [reportOpen, setReportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState(true);
   const [view, setView] = useState("month");
@@ -1289,6 +1291,11 @@ export default function App({ user = null, onSignOut = null }) {
           <div style={St.headerTop}>
             <h1 style={St.h1} className="appTitle">{APP_TITLE}</h1>
             <div style={St.headerActions}>
+              {isAdmin && (
+                <button type="button" onClick={() => setSettingsOpen(true)} style={St.themeBtn} aria-label={TXT.settingsOpen}>
+                  <SettingsIcon size={16} /> <span className="themeLabel">{TXT.settingsOpen}</span>
+                </button>
+              )}
               <button type="button" onClick={toggleTheme} style={St.themeBtn} aria-label={t(LANG, "themeToggle", { theme: theme === "dark" ? TXT.themeLight : TXT.themeDark })}>
                 {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} <span className="themeLabel">{theme === "dark" ? TXT.themeLight : TXT.themeDark}</span>
               </button>
@@ -1792,8 +1799,176 @@ export default function App({ user = null, onSignOut = null }) {
       {renderDrawer()}
       {reportOpen && <ReportPanel settings={data.report} sel={sel} onChange={updateReport} onClose={() => setReportOpen(false)}
         flush={() => storage.set(KEY, JSON.stringify(data))} />}
+      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
       {printJob && <PrintDocument job={printJob} months={printMonths} appTitle={APP_TITLE} />}
     </div>
+  );
+}
+
+// Settings that override the env vars (admins only), and the reminder e-mail
+// for transfers not ticked off yet. Everything is checked and kept by the
+// backend (backend/settings.js); a secret is never sent back, only whether
+// it is set. An empty field means: use the env var (or the default) again.
+const SETTING_GROUPS = [["general", "settingsGroupGeneral"], ["paperless", "settingsGroupPaperless"], ["smtp", "settingsGroupSmtp"]];
+function SettingsPanel({ onClose }) {
+  const [server, setServer] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [values, setValues] = useState({}); // non-secret overrides, as typed
+  const [secrets, setSecrets] = useState({}); // new secret values
+  const [clearing, setClearing] = useState({}); // secrets to remove from the app
+  const [rem, setRem] = useState(null);
+  const [busy, setBusy] = useState(null); // null | "save" | "test"
+  const [message, setMessage] = useState(null); // { ok, text }
+  const apply = (r) => {
+    setServer(r);
+    setValues(Object.fromEntries(r.settings.filter((x) => x.type !== "secret").map((x) => [x.name, x.value])));
+    setSecrets({}); setClearing({});
+    setRem({ ...r.reminders, daysBefore: String(r.reminders.daysBefore) });
+  };
+  useEffect(() => {
+    settingsApi.get().then(apply).catch((e) => setLoadError(e.message === "forbidden" ? TXT.settingsForbidden : t(LANG, "settingsLoadFailed", { error: e.message })));
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const changes = () => {
+    const out = {};
+    for (const x of server?.settings || []) {
+      if (x.type === "secret") { if (clearing[x.name]) out[x.name] = ""; else if (secrets[x.name]) out[x.name] = secrets[x.name]; }
+      else if ((values[x.name] ?? "") !== x.value) out[x.name] = values[x.name] ?? "";
+    }
+    return out;
+  };
+  const remChanged = Boolean(server && rem) && (rem.enabled !== server.reminders.enabled || rem.recipients !== server.reminders.recipients || rem.daysBefore !== String(server.reminders.daysBefore));
+  const dirty = Boolean(server) && (Object.keys(changes()).length > 0 || remChanged);
+  const save = async () => {
+    const r = await settingsApi.save(changes(), { enabled: rem.enabled, daysBefore: Number(rem.daysBefore) || 3, recipients: rem.recipients });
+    apply(r);
+    return r;
+  };
+  const onSave = async () => {
+    setBusy("save"); setMessage(null);
+    try { await save(); setMessage({ ok: true, text: TXT.settingsSaved }); }
+    catch (e) { setMessage({ ok: false, text: t(LANG, "settingsFailed", { error: e.message }) }); }
+    finally { setBusy(null); }
+  };
+  // The test uses what the server has, so unsaved changes are saved first.
+  const onTest = async () => {
+    setBusy("test"); setMessage(null);
+    try {
+      if (dirty) await save();
+      const r = await settingsApi.sendReminder();
+      setMessage({ ok: true, text: t(LANG, "reminderTestSent", { to: r.recipients.join(", "), count: r.count }) });
+    } catch (e) { setMessage({ ok: false, text: t(LANG, "reportFailed", { error: e.message }) }); }
+    finally { setBusy(null); }
+  };
+
+  const shown = (x, v) => x.type === "bool" ? (v === "true" ? TXT.settingsOn : TXT.settingsOff) : v;
+  // What applies when the field is empty: the env var, else the default.
+  const fallback = (x) => x.env !== "" ? t(LANG, "settingsSourceEnv", { value: shown(x, x.env) })
+    : x.default !== "" ? t(LANG, "settingsSourceDefault", { value: shown(x, x.default) }) : TXT.settingsNotSet;
+  const field = (x) => {
+    const label = <>{TXT[`setting_${x.name}`] || x.name} <code style={St.settingName}>{x.name}</code></>;
+    if (x.type === "secret") {
+      const inApp = x.source === "app" && !clearing[x.name];
+      return (
+        <PanelField key={x.name} label={label}>
+          <input type="password" autoComplete="new-password" value={secrets[x.name] || ""} placeholder={TXT.settingsSecretPlaceholder} disabled={Boolean(clearing[x.name])}
+            onChange={(e) => setSecrets((s) => ({ ...s, [x.name]: e.target.value }))} style={St.drawerInput} />
+          <div style={St.drawerMuted}>
+            {inApp ? TXT.settingsSecretSetApp : x.envSet ? TXT.settingsSourceEnvSecret : TXT.settingsNotSet}
+            {x.source === "app" && (
+              <> · <button type="button" onClick={() => setClearing((c) => ({ ...c, [x.name]: !c[x.name] }))} style={St.linkBtn}>
+                {clearing[x.name] ? TXT.settingsSecretUndo : TXT.settingsSecretClear}
+              </button></>
+            )}
+          </div>
+        </PanelField>
+      );
+    }
+    const value = values[x.name] ?? "";
+    const set = (v) => setValues((s) => ({ ...s, [x.name]: v }));
+    const input = x.type === "bool" || x.type === "select" ? (
+      <select value={value} onChange={(e) => set(e.target.value)} style={St.drawerInput}>
+        <option value="">{t(LANG, "settingsInherit", { value: shown(x, x.env || x.default) || TXT.settingsNotSet })}</option>
+        {(x.type === "bool" ? ["true", "false"] : x.options).map((o) => <option key={o} value={o}>{shown(x, o)}</option>)}
+      </select>
+    ) : (
+      <input type="text" inputMode={x.type === "number" ? "numeric" : undefined} value={value} placeholder={x.env || x.default}
+        onChange={(e) => set(e.target.value)} style={St.drawerInput} />
+    );
+    return (
+      <PanelField key={x.name} label={label}>
+        {input}
+        <div style={St.drawerMuted}>{value !== "" ? `${TXT.settingsSourceApp} · ${fallback(x)}` : fallback(x)}</div>
+      </PanelField>
+    );
+  };
+  const section = (label, body) => <section key={label} style={St.drawerSection}><div style={St.drawerLabel}>{label}</div>{body}</section>;
+  const status = server?.reminderStatus || {};
+  const fmt = (iso) => new Intl.DateTimeFormat(getRuntimeDateLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  const recipients = validEmails(rem?.recipients);
+  const canTest = Boolean(server?.smtpConfigured) && recipients.length > 0;
+  return (
+    <>
+      <div className="drawerBackdrop" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label={TXT.settingsTitle} style={St.drawer}>
+        <div style={St.drawerHead}>
+          <span style={St.drawerCrumb}><SettingsIcon size={13} style={{ verticalAlign: "-2px" }} /> {TXT.settingsTitle}</span>
+          <button type="button" onClick={onClose} style={St.iconBtn} aria-label={TXT.close}><X size={18} /></button>
+        </div>
+        <div style={{ ...St.drawerTitle, borderBottom: "none" }}>{TXT.settingsTitle}</div>
+        <div style={St.drawerMuted}>{TXT.settingsIntro}</div>
+        {loadError && <div style={{ ...St.drawerMuted, color: C.exp, marginTop: 10 }}>{loadError}</div>}
+        {!server && !loadError && <div style={{ marginTop: 14 }}><Loader2 size={18} className="spin" aria-label={TXT.loading} /></div>}
+        {server && rem && (
+          <>
+            {SETTING_GROUPS.map(([group, title]) => section(TXT[title], server.settings.filter((x) => x.group === group).map(field)))}
+
+            {section(TXT.settingsGroupReminders, (
+              <>
+                <div style={St.drawerMuted}>{TXT.reminderIntro}</div>
+                {!server.smtpConfigured && <div style={{ ...St.drawerMuted, color: C.warn, marginTop: 8 }}><AlertTriangle size={13} style={{ verticalAlign: "-2px" }} /> {TXT.reminderSmtpMissing}</div>}
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer", marginTop: 10 }}>
+                  <input type="checkbox" checked={rem.enabled} onChange={(e) => setRem((r) => ({ ...r, enabled: e.target.checked }))} />
+                  {TXT.reminderEnabled}
+                </label>
+                <PanelField label={TXT.reminderDaysBefore} info={TXT.reminderDaysBeforeInfo}>
+                  <input inputMode="numeric" value={rem.daysBefore} style={{ ...St.drawerInput, maxWidth: 90 }}
+                    onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, "").slice(0, 2); setRem((r) => ({ ...r, daysBefore: v && Number(v) > 14 ? "14" : v })); }}
+                    onBlur={() => setRem((r) => ({ ...r, daysBefore: String(Math.min(14, Math.max(1, Number(r.daysBefore) || 3))) }))} />
+                </PanelField>
+                <PanelField label={TXT.reminderRecipients} info={TXT.reminderRecipientsInfo}>
+                  <input type="text" inputMode="email" value={rem.recipients} placeholder={TXT.reportRecipientsPlaceholder}
+                    onChange={(e) => setRem((r) => ({ ...r, recipients: e.target.value }))} style={St.drawerInput} />
+                  {rem.recipients.trim() && !recipients.length && <div style={{ ...St.drawerMuted, color: C.warn, marginTop: 4 }}>{TXT.reportRecipientsInvalid}</div>}
+                </PanelField>
+                <div style={{ ...St.drawerMuted, marginTop: 10 }}>
+                  {status.lastSentAt ? t(LANG, "reminderLastSent", { date: fmt(status.lastSentAt), count: status.lastCount ?? 0 }) : TXT.reminderNeverSent}
+                </div>
+                {status.lastError && <div style={{ ...St.drawerMuted, color: C.exp, marginTop: 4 }}>{t(LANG, "reminderLastError", { error: status.lastError })}</div>}
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" onClick={onTest} disabled={Boolean(busy) || !canTest}
+                    style={{ ...St.ghostBtn, ...(canTest ? {} : { opacity: 0.5, cursor: "default" }) }}>
+                    <BellRing size={14} style={{ verticalAlign: "-2px" }} /> {busy === "test" ? TXT.reportSending : TXT.reminderSendTest}
+                  </button>
+                </div>
+              </>
+            ))}
+
+            <div style={St.settingsFooter}>
+              <button type="button" onClick={onSave} disabled={!dirty || Boolean(busy)} style={{ ...St.settingsSaveBtn, ...(!dirty || busy ? { opacity: 0.5, cursor: "default" } : {}) }}>
+                {busy === "save" ? TXT.settingsSaving : TXT.settingsSave}
+              </button>
+              {message && <div style={{ ...St.drawerMuted, color: message.ok ? C.save : C.exp }}>{message.text}</div>}
+            </div>
+          </>
+        )}
+      </aside>
+    </>
   );
 }
 
@@ -4163,6 +4338,10 @@ const St = {
   drawerLabel: { fontSize: 11.5, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: C.muted, marginBottom: 8 },
   drawerSub: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5, color: C.muted, minWidth: 0 },
   drawerPair: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 },
+  settingName: { fontSize: 11, color: C.muted, fontWeight: 400, marginLeft: 4 },
+  linkBtn: { border: "none", background: "transparent", color: C.ink, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: "inherit", padding: 0 },
+  settingsFooter: { position: "sticky", bottom: 0, display: "flex", flexDirection: "column", gap: 8, background: C.card, borderTop: `1px solid ${C.line}`, padding: "12px 0 4px", marginTop: 18 },
+  settingsSaveBtn: { border: "none", background: C.ink, color: C.card, fontFamily: "inherit", fontSize: 14, fontWeight: 600, padding: "10px 14px", borderRadius: 12, cursor: "pointer" },
   drawerInput: { width: "100%", border: `1px solid ${C.line}`, borderRadius: 10, background: C.canvas, color: C.ink, fontFamily: "inherit", fontSize: 14, padding: "8px 10px", outline: "none", boxSizing: "border-box" },
   drawerDelete: { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", marginTop: 18, border: `1px solid ${C.exp}`, background: "transparent", color: C.exp, fontFamily: "inherit", fontSize: 14, fontWeight: 600, padding: "10px 12px", borderRadius: 12, cursor: "pointer" },
   navRow: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginTop: 10 },
