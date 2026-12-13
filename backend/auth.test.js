@@ -7,7 +7,7 @@ import express from "express";
 import Provider from "oidc-provider";
 
 process.env.SESSION_SECRET = "test-secret-test-secret-test-secret";
-const { authConfig, authRoutes, initAuth, readAuthConfig, requireAuth } = await import("./auth.js");
+const { authConfig, authRoutes, initAuth, readAuthConfig, requireAuth, requireAdmin } = await import("./auth.js");
 
 // ---------- A local OpenID provider ----------
 
@@ -23,6 +23,7 @@ app.use("/api", requireAuth);
 authRoutes(app);
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 app.get("/api/state/:key", (req, res) => res.json({ key: req.params.key, user: req.user }));
+app.get("/api/settings", requireAdmin, (_req, res) => res.json({ ok: true }));
 const server = http.createServer(app);
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const appUrl = `http://127.0.0.1:${server.address().port}`;
@@ -30,6 +31,8 @@ const appUrl = `http://127.0.0.1:${server.address().port}`;
 const accounts = {
   coen: { sub: "coen", preferred_username: "coen", email: "coen@example.com", name: "Coen", groups: ["family", "admins"] },
   guest: { sub: "guest", preferred_username: "guest", email: "guest@example.com", name: "Guest", groups: ["guests"] },
+  admin: { sub: "admin", preferred_username: "admin", email: "admin@example.com", groups: ["family", "admins"] },
+  member: { sub: "member", preferred_username: "member", email: "member@example.com", groups: ["family"] },
 };
 const provider = new Provider(issuer, {
   clients: [{
@@ -46,7 +49,7 @@ const provider = new Provider(issuer, {
 idp.on("request", provider.callback());
 
 function configure(env) {
-  for (const k of ["AUTH_MODE", "API_TOKEN", "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_ALLOW_INSECURE", "APP_URL", "ALLOWED_USERS", "ALLOWED_GROUPS"]) {
+  for (const k of ["AUTH_MODE", "API_TOKEN", "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_ALLOW_INSECURE", "APP_URL", "ALLOWED_USERS", "ALLOWED_GROUPS", "ADMIN_USERS", "ADMIN_GROUPS"]) {
     delete process.env[k];
   }
   Object.assign(process.env, env);
@@ -139,7 +142,7 @@ test("oidc: login redirects to the provider with PKCE, state and nonce", async (
   configure(oidcEnv);
   assert.equal((await fetch(`${appUrl}/api/state/x`)).status, 401);
   const me = await (await fetch(`${appUrl}/api/auth/me`)).json();
-  assert.deepEqual(me, { mode: "oidc", user: null, providerName: "Authentik" });
+  assert.deepEqual(me, { mode: "oidc", user: null, admin: false, providerName: "Authentik" });
 
   const res = await fetch(`${appUrl}/api/auth/oidc/login`, { redirect: "manual" });
   assert.equal(res.status, 302);
@@ -190,4 +193,33 @@ test("oidc: a callback without a pending login, or a tampered session, gets nobo
   const tampered = session.replace(/^./, (ch) => (ch === "e" ? "f" : "e"));
   assert.equal((await fetch(`${appUrl}/api/state/x`, { headers: { cookie: `off_session=${tampered}` } })).status, 401);
   assert.equal((await fetch(`${appUrl}/api/state/x`, { headers: { cookie: `off_session=${session}` } })).status, 200);
+});
+
+test("admin: ADMIN_GROUPS and ADMIN_USERS decide who may change the settings", async () => {
+  configure({ ...oidcEnv, ADMIN_GROUPS: "admins" });
+  const admin = browser();
+  await admin.signIn("admin");
+  assert.equal((await (await admin.go(`${appUrl}/api/auth/me`)).json()).admin, true);
+  assert.equal((await admin.go(`${appUrl}/api/settings`)).status, 200);
+
+  const member = browser();
+  await member.signIn("member");
+  assert.equal((await (await member.go(`${appUrl}/api/auth/me`)).json()).admin, false);
+  assert.equal((await member.go(`${appUrl}/api/settings`)).status, 403);
+  assert.equal((await member.go(`${appUrl}/api/state/x`)).status, 200, "a member still uses the app");
+
+  configure({ ...oidcEnv, ADMIN_USERS: "Member@Example.com" });
+  assert.equal((await member.go(`${appUrl}/api/settings`)).status, 200);
+  assert.equal((await admin.go(`${appUrl}/api/settings`)).status, 403);
+});
+
+test("admin: without ADMIN_* everyone signed in is one; without oidc everyone is", async () => {
+  configure(oidcEnv);
+  const member = browser();
+  await member.signIn("member");
+  assert.equal((await member.go(`${appUrl}/api/settings`)).status, 200);
+  assert.equal((await fetch(`${appUrl}/api/settings`)).status, 401, "but not someone signed out");
+
+  configure({ AUTH_MODE: "none", ADMIN_GROUPS: "admins" });
+  assert.equal((await fetch(`${appUrl}/api/settings`)).status, 200);
 });

@@ -29,11 +29,20 @@
  *   GET  /api/auth/oidc/login            -> redirect to the provider
  *   GET  /api/auth/oidc/callback         -> sets the session cookie, redirect to /
  *   POST /api/auth/logout                -> { redirect } (the provider's sign-out URL, or null)
+ *
+ * Settings (see settings.js) override the env vars; changing them needs an
+ * admin (ADMIN_GROUPS / ADMIN_USERS). The reminder e-mail is in reminders.js.
+ *   GET  /api/public-config              -> { language, appTitle, paperlessEnabled } (open, nothing secret)
+ *   GET  /api/settings                   -> { settings, reminders, reminderStatus, smtpConfigured }
+ *   PUT  /api/settings { values, reminders } -> same as GET | 400
+ *   POST /api/settings/reminders/send    -> { count, recipients } | 400/503
  * Startup retries the database connection, so boot order does not matter.
  */
 import express from "express";
 import { pool, initDb } from "./db.js";
-import { authConfig, authRoutes, initAuth, requireAuth } from "./auth.js";
+import { authConfig, authRoutes, initAuth, requireAuth, requireAdmin } from "./auth.js";
+import { initSettings, loadSettings, describeSettings, reminderSettings, saveOverrides, saveReminders, publicConfig } from "./settings.js";
+import { readReminderStatus, sendReminderNow, startReminders } from "./reminders.js";
 import { authorName, stampLog } from "./changelog.js";
 import {
   paperlessEnabled, listCorrespondents, ensureCorrespondent, listDocumentTypes, listTags,
@@ -108,7 +117,7 @@ app.delete("/api/state/:key", async (req, res) => {
 
 // List paperless-ngx correspondents, for the entry autocomplete.
 app.get("/api/paperless/correspondents", async (_req, res) => {
-  if (!paperlessEnabled) return res.status(404).json({ error: "paperless integration disabled" });
+  if (!paperlessEnabled()) return res.status(404).json({ error: "paperless integration disabled" });
   try {
     res.json(await listCorrespondents());
   } catch (e) {
@@ -119,7 +128,7 @@ app.get("/api/paperless/correspondents", async (_req, res) => {
 
 // Look up a correspondent by name, creating it in paperless if it doesn't exist yet.
 app.post("/api/paperless/correspondents", async (req, res) => {
-  if (!paperlessEnabled) return res.status(404).json({ error: "paperless integration disabled" });
+  if (!paperlessEnabled()) return res.status(404).json({ error: "paperless integration disabled" });
   try {
     res.json(await ensureCorrespondent(req.body?.name));
   } catch (e) {
@@ -130,7 +139,7 @@ app.post("/api/paperless/correspondents", async (req, res) => {
 
 // Document types and tags, for the per-entry "preferred label" picker.
 app.get("/api/paperless/labels", async (_req, res) => {
-  if (!paperlessEnabled) return res.status(404).json({ error: "paperless integration disabled" });
+  if (!paperlessEnabled()) return res.status(404).json({ error: "paperless integration disabled" });
   try {
     const [types, tags] = await Promise.all([listDocumentTypes(), listTags()]);
     res.json({ types, tags });
@@ -144,7 +153,7 @@ app.get("/api/paperless/labels", async (_req, res) => {
 // ?labelKind=type|tag&labelId=<id> prefers a document with that label for
 // this specific entry, ahead of the site-wide PAPERLESS_DOCUMENT_TYPE_PRIORITY.
 app.get("/api/paperless/correspondents/:id/latest-document", async (req, res) => {
-  if (!paperlessEnabled) return res.status(404).json({ error: "paperless integration disabled" });
+  if (!paperlessEnabled()) return res.status(404).json({ error: "paperless integration disabled" });
   try {
     const { labelKind, labelId } = req.query;
     const label = labelKind && labelId ? { kind: labelKind, id: labelId } : null;
@@ -158,7 +167,7 @@ app.get("/api/paperless/correspondents/:id/latest-document", async (req, res) =>
 // A correspondent's documents (newest first), optionally narrowed by text,
 // for manually picking one.
 app.get("/api/paperless/documents", async (req, res) => {
-  if (!paperlessEnabled) return res.status(404).json({ error: "paperless integration disabled" });
+  if (!paperlessEnabled()) return res.status(404).json({ error: "paperless integration disabled" });
   const { correspondentId, query } = req.query;
   if (!correspondentId) return res.json([]);
   try {
@@ -171,7 +180,7 @@ app.get("/api/paperless/documents", async (req, res) => {
 
 // A single document, to display one that was manually pinned to an entry.
 app.get("/api/paperless/documents/:id", async (req, res) => {
-  if (!paperlessEnabled) return res.status(404).json({ error: "paperless integration disabled" });
+  if (!paperlessEnabled()) return res.status(404).json({ error: "paperless integration disabled" });
   try {
     res.json(await getDocument(req.params.id));
   } catch (e) {
@@ -182,7 +191,7 @@ app.get("/api/paperless/documents/:id", async (req, res) => {
 
 app.get("/api/report/status", async (_req, res) => {
   try {
-    res.json({ smtpConfigured, today: today(), status: await readStatus() });
+    res.json({ smtpConfigured: smtpConfigured(), today: today(), status: await readStatus() });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "server error" });
@@ -207,12 +216,58 @@ app.get("/api/report/pdf", async (req, res) => {
 app.post("/api/report/send", async (req, res) => {
   const month = req.body?.month || today().month;
   if (!isMonth(month)) return res.status(400).json({ error: "month must be YYYY-MM" });
-  if (!smtpConfigured) return res.status(503).json({ error: "smtp not configured" });
+  if (!smtpConfigured()) return res.status(503).json({ error: "smtp not configured" });
   try {
     res.json(await sendNow(month));
   } catch (e) {
     console.error(e);
     res.status(502).json({ error: e.message });
+  }
+});
+
+// ---------- Settings ----------
+
+app.get("/api/public-config", (_req, res) => {
+  res.json(publicConfig(paperlessEnabled()));
+});
+
+async function settingsResponse() {
+  await loadSettings();
+  return { settings: describeSettings(), reminders: reminderSettings(), reminderStatus: await readReminderStatus(), smtpConfigured: smtpConfigured() };
+}
+
+app.get("/api/settings", requireAdmin, async (_req, res) => {
+  try {
+    res.json(await settingsResponse());
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "server error" });
+  }
+});
+
+app.put("/api/settings", requireAdmin, async (req, res) => {
+  try {
+    await saveOverrides(req.body?.values ?? {});
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  try {
+    if (req.body?.reminders) await saveReminders(req.body.reminders);
+    console.log(`Settings changed by ${req.user.username}`);
+    res.json(await settingsResponse());
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "server error" });
+  }
+});
+
+app.post("/api/settings/reminders/send", requireAdmin, async (_req, res) => {
+  if (!smtpConfigured()) return res.status(503).json({ error: "smtp not configured" });
+  try {
+    res.json(await sendReminderNow());
+  } catch (e) {
+    console.error(e);
+    res.status(e.message === "no recipients" ? 400 : 502).json({ error: e.message });
   }
 });
 
@@ -223,9 +278,11 @@ async function start() {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       await initDb();
+      await initSettings();
       await initAuth(pool);
       app.listen(PORT, () => console.log(`Open Family Finance API listening on port ${PORT}`));
       startSchedule();
+      startReminders();
       return;
     } catch (e) {
       console.error(`Database not ready (attempt ${attempt}/${maxAttempts}): ${e.message}`);

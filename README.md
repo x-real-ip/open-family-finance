@@ -172,6 +172,7 @@ All configuration is done through environment variables — see
 | `OIDC_SCOPES`         | `openid profile email`   | `oidc` mode: scopes to ask for. Backend |
 | `OIDC_PROVIDER_NAME`  | `Authentik`              | `oidc` mode: name on the sign-in button. Backend |
 | `ALLOWED_USERS`, `ALLOWED_GROUPS` | *(everyone)* | `oidc` mode: optional comma-separated allowlists. `ALLOWED_USERS` matches the username or e-mail address, `ALLOWED_GROUPS` the `groups` claim. Backend |
+| `ADMIN_USERS`, `ADMIN_GROUPS` | *(everyone signed in)* | `oidc` mode: who may open the [settings](#settings-in-the-app), matched like the allowlists (e.g. `ADMIN_GROUPS=admins`). With `none` or `token` everyone may. Backend |
 | `SESSION_SECRET`      | *(generated, kept in the database)* | `oidc` mode: signs the session cookie. Backend |
 | `SESSION_DAYS`        | `30`                     | `oidc` mode: how long a sign-in lasts. Backend |
 | `LANGUAGE`            | `nl`                     | UI language: `nl` or `en` |
@@ -192,6 +193,19 @@ All configuration is done through environment variables — see
 `LANGUAGE`, `APP_TITLE` and `PAPERLESS_ENABLED` are read by the frontend at
 container start (not baked into the build), so the same image can be reused
 for different deployments.
+
+### Settings in the app
+
+Admins (see `ADMIN_GROUPS`) get a *Settings* button at the top. There you
+can set the general, paperless and SMTP settings from the table above; what
+you fill in there goes before the env var. Empty a field to use the env var
+again. Passwords and tokens can be entered but are never shown or sent back.
+Signing in (`AUTH_MODE`, `OIDC_*`, `ALLOWED_*`, `ADMIN_*`), the database and
+`SESSION_SECRET` stay env-only, so a wrong value can't lock anyone out.
+Language and title apply after reloading the page.
+
+The values are kept in the database (table `app_settings`). Anyone with
+access to the database can read them, including passwords set in the app.
 
 ## Signing in
 
@@ -273,6 +287,19 @@ month (including which transfers were ticked off).
    month you're looking at; sending now doesn't replace the scheduled one.
 
 Without `SMTP_HOST` nothing is sent, but the PDF can still be viewed.
+
+## Transfer reminder by e-mail
+
+The backend can e-mail a reminder when a transfer is coming up but not
+ticked off on the *Transfers* page yet. That covers transfers with a day
+of the month: fixed costs to an account, and fixed standing orders to a
+savings sub-account.
+
+In *Settings* › *Transfer reminder*, turn it on, choose how many days ahead
+(1–14, default 3) and fill in the recipients. Each transfer is announced
+once per month; the e-mail lists every open transfer in that window.
+*Send a test now* sends what is open right now. It needs SMTP, set in
+*Settings* or through the env vars.
 
 ## Data & privacy
 

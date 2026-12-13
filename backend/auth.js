@@ -6,8 +6,13 @@
  *   oidc   OpenID Connect login (an Authentik OAuth2/OpenID provider, or any
  *          other), then a signed session cookie
  *
- * Open without a login, in every mode: /api/health (Kubernetes probes) and
- * /api/auth/* (the login itself).
+ * Open without a login, in every mode: /api/health (Kubernetes probes),
+ * /api/auth/* (the login itself) and /api/public-config (title and language
+ * for the login screen; nothing secret).
+ *
+ * Admins may change the settings (settings.js). With oidc, ADMIN_GROUPS and
+ * ADMIN_USERS say who is one; both empty means everyone who may sign in. With
+ * none or token there is no one to tell apart, so everyone is.
  *
  * The same setting names as Open Strength and Open Nutrilog are used, so a
  * deployment of the three looks alike.
@@ -49,6 +54,9 @@ export function readAuthConfig() {
     // ALLOWED_GROUPS the groups claim. Both empty: everyone the provider lets in.
     allowedUsers: list("ALLOWED_USERS").map((u) => u.toLowerCase()),
     allowedGroups: list("ALLOWED_GROUPS"),
+    // Who may change the settings: same matching as the allowlists above.
+    adminUsers: list("ADMIN_USERS").map((u) => u.toLowerCase()),
+    adminGroups: list("ADMIN_GROUPS"),
   };
 }
 
@@ -72,6 +80,7 @@ export async function initAuth(pool) {
     if (!c.oidcIssuer || !c.oidcClientId) throw new Error("AUTH_MODE=oidc requires OIDC_ISSUER_URL and OIDC_CLIENT_ID");
     if (!c.publicUrl) throw new Error("AUTH_MODE=oidc requires APP_URL (the address the app is reached at)");
     if (c.apiToken) console.warn("AUTH_MODE=oidc: API_TOKEN is ignored. Remove it, also from the web container.");
+    if (!c.adminUsers.length && !c.adminGroups.length) console.warn("AUTH_MODE=oidc without ADMIN_GROUPS or ADMIN_USERS: everyone who signs in may change the settings.");
   }
   secret = c.sessionSecret || (pool ? await storedSecret(pool) : "");
   if (c.mode === "oidc" && !secret) throw new Error("AUTH_MODE=oidc needs SESSION_SECRET or a database to keep one in");
@@ -142,12 +151,25 @@ const cookieOptions = (path, maxAgeSeconds) => ({
 
 // ---------- Who is asking ----------
 
+// Whether a user is on a list of names (username or e-mail) or groups.
+function matches(user, groups, users, groupList) {
+  const names = [user.username, user.email].filter(Boolean).map((n) => n.toLowerCase());
+  return users.some((u) => names.includes(u)) || groupList.some((g) => groups.includes(g));
+}
+
 export function isAllowed(user, groups) {
   const { allowedUsers, allowedGroups } = authConfig;
   if (!allowedUsers.length && !allowedGroups.length) return true;
-  const names = [user.username, user.email].filter(Boolean).map((n) => n.toLowerCase());
-  if (allowedUsers.some((u) => names.includes(u))) return true;
-  return allowedGroups.some((g) => groups.includes(g));
+  return matches(user, groups, allowedUsers, allowedGroups);
+}
+
+/** Whether a signed-in user may change the settings. */
+export function isAdmin(user, groups = []) {
+  if (!user) return false;
+  if (authConfig.mode !== "oidc") return true;
+  const { adminUsers, adminGroups } = authConfig;
+  if (!adminUsers.length && !adminGroups.length) return true;
+  return matches(user, groups, adminUsers, adminGroups);
 }
 
 function bearerMatches(header, token) {
@@ -158,24 +180,36 @@ function bearerMatches(header, token) {
   return given.length > 0 && crypto.timingSafeEqual(a, b);
 }
 
-/** The signed-in user, { username: "local" } when everything is open, or null. */
-export function resolveUser(req) {
+/** The signed-in user and their groups: { user, groups }, with user null when nobody is. */
+export function resolveSession(req) {
   switch (authConfig.mode) {
     case "none":
-      return { username: "local" };
+      return { user: { username: "local" }, groups: [] };
     case "token":
-      return bearerMatches(req.headers.authorization, authConfig.apiToken) ? { username: "token" } : null;
-    default:
-      return unseal(readCookies(req)[SESSION_COOKIE])?.u ?? null;
+      return { user: bearerMatches(req.headers.authorization, authConfig.apiToken) ? { username: "token" } : null, groups: [] };
+    default: {
+      const session = unseal(readCookies(req)[SESSION_COOKIE]);
+      return { user: session?.u ?? null, groups: Array.isArray(session?.g) ? session.g : [] };
+    }
   }
 }
 
+/** The signed-in user, { username: "local" } when everything is open, or null. */
+export const resolveUser = (req) => resolveSession(req).user;
+
 /** Express middleware for /api: lets the request through or answers 401. */
 export function requireAuth(req, res, next) {
-  if (req.path === "/health" || req.path.startsWith("/auth/")) return next();
-  const user = resolveUser(req);
+  if (req.path === "/health" || req.path === "/public-config" || req.path.startsWith("/auth/")) return next();
+  const { user, groups } = resolveSession(req);
   if (!user) return res.status(401).json({ error: "unauthorized" });
   req.user = user;
+  req.groups = groups;
+  next();
+}
+
+/** Express middleware after requireAuth: only admins get through, others get 403. */
+export function requireAdmin(req, res, next) {
+  if (!isAdmin(req.user, req.groups)) return res.status(403).json({ error: "forbidden" });
   next();
 }
 
@@ -247,7 +281,8 @@ async function callback(req, res) {
   if (!isAllowed(user, groups)) return res.redirect("/?login_error=forbidden");
 
   const maxAge = authConfig.sessionDays * 86_400;
-  res.cookie(SESSION_COOKIE, seal({ u: user }, maxAge), cookieOptions("/", maxAge));
+  // The groups are kept to tell admins apart (ADMIN_GROUPS).
+  res.cookie(SESSION_COOKIE, seal({ u: user, g: groups }, maxAge), cookieOptions("/", maxAge));
   // Kept for signing out at the provider too (RP-initiated logout).
   if (idToken) res.cookie(ID_TOKEN_COOKIE, idToken, cookieOptions("/api/auth", maxAge));
   res.redirect("/");
@@ -276,9 +311,11 @@ async function logout(req, res) {
 export function authRoutes(app) {
   // What the frontend needs to decide between the app and the login screen.
   app.get("/api/auth/me", (req, res) => {
+    const { user, groups } = resolveSession(req);
     res.json({
       mode: authConfig.mode,
-      user: resolveUser(req),
+      user,
+      admin: isAdmin(user, groups),
       providerName: authConfig.mode === "oidc" ? authConfig.oidcProviderName : null,
     });
   });
