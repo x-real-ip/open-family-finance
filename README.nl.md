@@ -54,7 +54,8 @@ cijfers zich over tijd ontwikkelen.
   correspondent, paperless-document en contractdata) naar andere maanden, of
   kopieer de cijfers van een hele maand naar andere maanden.
 - **Logboek** — elke wijziging wordt vastgelegd met datum, tijd, oude en
-  nieuwe waarde.
+  nieuwe waarde. Met inloggen via OpenID Connect staat er ook bij wie de
+  wijziging deed.
 - **Statistieken** — staafdiagram van de inleg per persoon per maand, een
   staafdiagram van inkomsten / overheidsbijdrage / uitgaven / sparen per
   maand, en een cirkeldiagram van uitgaven per categorie. Alle grafieken

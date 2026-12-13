@@ -195,7 +195,7 @@ export default {
     historyUnlockedHint: "Deze maand is ontgrendeld. Wijzigingen die je hier maakt, gelden alleen voor deze maand.",
     historyUnlockBtn: "Ontgrendel om te bewerken",
     historyLockBtn: "Vergrendel weer",
-    logEmpty: "Nog geen wijzigingen vastgelegd. Aanpassingen aan bedragen verschijnen hier met datum, tijd, het gewijzigde veld en de oude en nieuwe waarde.",
+    logEmpty: "Nog geen wijzigingen vastgelegd. Aanpassingen aan bedragen verschijnen hier met datum, tijd, wie het deed, het gewijzigde veld en de oude en nieuwe waarde.",
     months: "{count} mnd",
     yearsShort: "{count} jr",
     makesOver: "maakt over · {value} p/j",
