@@ -93,3 +93,14 @@ test("the e-mail says how long ago an overdue transfer was", () => {
   const yesterday = reminderMail(dueTransfers(household(), { month: "2026-12", day: 6 }, 3, "en", { overdue: true }), { lang: "en" });
   assert.match(yesterday.text, /\(yesterday\)/);
 });
+
+test("a default day brings in the transfers without a day of their own", () => {
+  // The contribution to the joint account and the savings have no day.
+  assert.equal(dueTransfers(household(), { month: "2026-12", day: 23 }, 3).length, 0);
+  const due = dueTransfers(household(), { month: "2026-12", day: 23 }, 3, "en", { defaultDay: 25 });
+  assert.ok(due.length >= 1);
+  assert.ok(due.every((d) => d.day === 25 && d.daysLeft === 2));
+  assert.ok(due.some((d) => /joint/i.test(d.to)), "the contribution to the joint account");
+  // A transfer's own day still wins.
+  assert.deepEqual(dueTransfers(household(), { month: "2026-12", day: 3 }, 3, "en", { defaultDay: 25 }).map((d) => d.day), [5]);
+});

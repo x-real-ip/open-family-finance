@@ -528,6 +528,8 @@ export default {
     reminderEnabled: "Send reminders",
     reminderDaysBefore: "Days ahead",
     reminderDaysBeforeInfo: "How many days before a transfer's day the reminder comes, from 1 to 14.",
+    reminderDefaultDay: "Day for transfers without their own day",
+    reminderDefaultDayInfo: "For example your payday (1–31). Then the contribution to the joint account, savings and forwards without a fixed day get a reminder too. Empty: only transfers with their own day.",
     reminderRecipients: "Recipients",
     reminderRecipientsInfo: "E-mail addresses, separated by commas.",
     reminderSendTest: "Send a test now",

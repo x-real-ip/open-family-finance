@@ -2,7 +2,9 @@
  * Reminder e-mail: transfers coming up that are not ticked off yet.
  *
  * A transfer counts when it has a day of the month (a fixed-cost account, or
- * a fixed standing order to a sub-account), is not ticked off on the
+ * a fixed standing order to a sub-account; the others, such as the monthly
+ * contribution and savings, get `defaultDay` when one is set), is not ticked
+ * off on the
  * transfers page for that month, and its day is from today up to
  * `daysBefore` days ahead; next month's transfers count too, near the end of
  * a month. Day 31 in a shorter month means its last day.
@@ -35,14 +37,15 @@ export const OVERDUE_DAYS = 7;
  * days ahead, soonest first; with `overdue`, also those whose day was 1 to
  * OVERDUE_DAYS days ago (daysLeft negative).
  */
-export function dueTransfers(data, now, daysBefore, lang = "nl", { overdue = false } = {}) {
+export function dueTransfers(data, now, daysBefore, lang = "nl", { overdue = false, defaultDay = null } = {}) {
   const start = dayNumber(now.month, now.day);
   const from = overdue ? -OVERDUE_DAYS : 0;
   const out = [];
   for (const month of [shiftMonth(now.month, -1), now.month, shiftMonth(now.month, 1)]) {
     for (const tr of monthTransfers(data, month, lang)) {
-      const day = Math.round(Number(tr.day));
-      if (tr.ticked || !Number.isFinite(day) || day < 1) continue;
+      const own = Math.round(Number(tr.day));
+      const day = Number.isFinite(own) && own >= 1 ? own : defaultDay;
+      if (tr.ticked || !day) continue;
       const due = Math.min(day, daysIn(month));
       const daysLeft = dayNumber(month, due) - start;
       if (daysLeft < from || daysLeft > daysBefore) continue;
@@ -88,7 +91,7 @@ export async function checkReminders(now = new Date()) {
     const data = await loadState();
     if (!data) return;
     const day = today(now);
-    const items = dueTransfers(data, day, settings.daysBefore, setting("LANGUAGE"), { overdue: settings.overdue });
+    const items = dueTransfers(data, day, settings.daysBefore, setting("LANGUAGE"), { overdue: settings.overdue, defaultDay: settings.defaultDay });
     const notified = status.notified || {};
     // Before its day and after it are two announcements of the same transfer.
     const noticeId = (i) => i.daysLeft < 0 ? `${i.id}|overdue` : i.id;
@@ -120,7 +123,7 @@ export async function sendReminderNow() {
   const recipients = parseRecipients(settings.recipients);
   if (!recipients.length) throw new Error("no recipients");
   const data = await loadState();
-  const items = data ? dueTransfers(data, today(), settings.daysBefore, setting("LANGUAGE"), { overdue: settings.overdue }) : [];
+  const items = data ? dueTransfers(data, today(), settings.daysBefore, setting("LANGUAGE"), { overdue: settings.overdue, defaultDay: settings.defaultDay }) : [];
   await sendMail({ to: recipients.join(", "), ...reminderMail(items, { ...mailOptions(settings.daysBefore), test: true }) });
   return { count: items.length, recipients };
 }

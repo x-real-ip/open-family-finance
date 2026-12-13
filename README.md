@@ -293,7 +293,9 @@ Without `SMTP_HOST` nothing is sent, but the PDF can still be viewed.
 The backend can e-mail a reminder when a transfer is coming up but not
 ticked off on the *Transfers* page yet. That covers transfers with a day
 of the month: fixed costs to an account, and fixed standing orders to a
-savings sub-account.
+savings sub-account. Set *Day for transfers without their own day* (for
+example your payday) to include the others too, such as the monthly
+contribution to the joint account and savings.
 
 In *Settings* › *Transfer reminder*, turn it on, choose how many days ahead
 (1–14, default 3) and fill in the recipients. Each transfer is announced

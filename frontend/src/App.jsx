@@ -1882,7 +1882,7 @@ function SettingsPanel({ onClose }) {
     setServer(r);
     setValues(Object.fromEntries(r.settings.filter((x) => x.type !== "secret").map((x) => [x.name, x.value])));
     setSecrets({}); setClearing({});
-    setRem({ ...r.reminders, daysBefore: String(r.reminders.daysBefore) });
+    setRem({ ...r.reminders, daysBefore: String(r.reminders.daysBefore), defaultDay: r.reminders.defaultDay ? String(r.reminders.defaultDay) : "" });
   };
   useEffect(() => {
     settingsApi.get().then(apply).catch((e) => setLoadError(e.message === "forbidden" ? TXT.settingsForbidden : t(LANG, "settingsLoadFailed", { error: e.message })));
@@ -1901,10 +1901,10 @@ function SettingsPanel({ onClose }) {
     }
     return out;
   };
-  const remChanged = Boolean(server && rem) && (rem.enabled !== server.reminders.enabled || rem.overdue !== server.reminders.overdue || rem.recipients !== server.reminders.recipients || rem.daysBefore !== String(server.reminders.daysBefore));
+  const remChanged = Boolean(server && rem) && (rem.enabled !== server.reminders.enabled || rem.overdue !== server.reminders.overdue || rem.defaultDay !== (server.reminders.defaultDay ? String(server.reminders.defaultDay) : "") || rem.recipients !== server.reminders.recipients || rem.daysBefore !== String(server.reminders.daysBefore));
   const dirty = Boolean(server) && (Object.keys(changes()).length > 0 || remChanged);
   const save = async () => {
-    const r = await settingsApi.save(changes(), { enabled: rem.enabled, overdue: rem.overdue, daysBefore: Number(rem.daysBefore) || 3, recipients: rem.recipients });
+    const r = await settingsApi.save(changes(), { enabled: rem.enabled, overdue: rem.overdue, daysBefore: Number(rem.daysBefore) || 3, defaultDay: rem.defaultDay ? Number(rem.defaultDay) : null, recipients: rem.recipients });
     apply(r);
     return r;
   };
@@ -2003,6 +2003,10 @@ function SettingsPanel({ onClose }) {
                   <input inputMode="numeric" value={rem.daysBefore} style={{ ...St.drawerInput, maxWidth: 90 }}
                     onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, "").slice(0, 2); setRem((r) => ({ ...r, daysBefore: v && Number(v) > 14 ? "14" : v })); }}
                     onBlur={() => setRem((r) => ({ ...r, daysBefore: String(Math.min(14, Math.max(1, Number(r.daysBefore) || 3))) }))} />
+                </PanelField>
+                <PanelField label={TXT.reminderDefaultDay} info={TXT.reminderDefaultDayInfo}>
+                  <input inputMode="numeric" value={rem.defaultDay} placeholder="—" style={{ ...St.drawerInput, maxWidth: 90 }}
+                    onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, "").slice(0, 2); setRem((r) => ({ ...r, defaultDay: v && Number(v) > 31 ? "31" : v === "0" ? "" : v })); }} />
                 </PanelField>
                 <PanelField label={TXT.reminderRecipients} info={TXT.reminderRecipientsInfo}>
                   <input type="text" inputMode="email" value={rem.recipients} placeholder={TXT.reportRecipientsPlaceholder}
