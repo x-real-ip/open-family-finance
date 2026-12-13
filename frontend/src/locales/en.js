@@ -503,6 +503,7 @@ export default {
     settingsSecretSetApp: "Set in the app. Leave empty to keep it.",
     settingsSecretClear: "Clear, back to ENV",
     settingsSecretUndo: "Keep it after all",
+    settingsSecretLocked: "Saved, but it cannot be decrypted: SETTINGS_KEY is missing or changed. Enter it again or clear it.",
     settingsSave: "Save",
     settingsSaving: "Saving…",
     settingsSaved: "Saved. Language and title apply once you reload the page.",

@@ -175,6 +175,7 @@ All configuration is done through environment variables — see
 | `ADMIN_USERS`, `ADMIN_GROUPS` | *(everyone signed in)* | `oidc` mode: who may open the [settings](#settings-in-the-app), matched like the allowlists (e.g. `ADMIN_GROUPS=admins`). With `none` or `token` everyone may. Backend |
 | `SESSION_SECRET`      | *(generated, kept in the database)* | `oidc` mode: signs the session cookie. Backend |
 | `SESSION_DAYS`        | `30`                     | `oidc` mode: how long a sign-in lasts. Backend |
+| `SETTINGS_KEY`        | *(unset = not encrypted)* | Any long random string: encrypts passwords and tokens set in the app's [settings](#settings-in-the-app) in the database. Keep it: without it they can't be read back. Backend |
 | `LANGUAGE`            | `nl`                     | UI language: `nl` or `en` |
 | `APP_TITLE`           | `Open Family Finance`    | Page title / heading shown in the app |
 | `PAPERLESS_ENABLED`   | `false`                  | Turns the paperless-ngx correspondent integration on, both the backend proxy and the frontend UI (see below) |
@@ -206,8 +207,11 @@ Language and title apply after reloading the page. The last 50 saves are
 listed at the bottom, with who made them and what changed (a password only
 as set or cleared).
 
-The values are kept in the database (table `app_settings`). Anyone with
-access to the database can read them, including passwords set in the app.
+The values are kept in the database (table `app_settings`). Set
+`SETTINGS_KEY` to store passwords and tokens there encrypted; ones saved
+before are encrypted at the next start. Without it, anyone with access to
+the database can read them. If the key is lost or changed, they count as
+not set (the panel says so) until you enter them again.
 
 ## Signing in
 
