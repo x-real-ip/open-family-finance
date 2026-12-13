@@ -3,7 +3,7 @@
  *
  * A tiny JSON-blob store on top of Postgres:
  *   GET    /api/state/:key   -> { key, value } | 404
- *   PUT    /api/state/:key   -> { key, value }   (body: { value })
+ *   PUT    /api/state/:key   -> { key, value }   (body: { value }; new log entries get the signed-in user as "by")
  *   DELETE /api/state/:key   -> { key, deleted }
  *   GET    /api/health       -> { ok: true }
  *
@@ -33,7 +33,8 @@
  */
 import express from "express";
 import { pool, initDb } from "./db.js";
-import { authRoutes, initAuth, requireAuth } from "./auth.js";
+import { authConfig, authRoutes, initAuth, requireAuth } from "./auth.js";
+import { authorName, stampLog } from "./changelog.js";
 import {
   paperlessEnabled, listCorrespondents, ensureCorrespondent, listDocumentTypes, listTags,
   latestDocumentForCorrespondent, searchDocuments, getDocument,
@@ -73,15 +74,21 @@ app.get("/api/state/:key", async (req, res) => {
   }
 });
 
-// Save state (upsert)
+// Save state (upsert). Log entries get their author here (see changelog.js).
 app.put("/api/state/:key", async (req, res) => {
   try {
+    let value = req.body ?? {};
+    if (Array.isArray(value?.log)) {
+      const stored = await pool.query("SELECT value FROM app_state WHERE key = $1", [req.params.key]);
+      const author = authConfig.mode === "oidc" ? authorName(req.user) : null;
+      value = stampLog(value, stored.rows[0]?.value, author);
+    }
     await pool.query(
       `INSERT INTO app_state (key, value) VALUES ($1, $2::jsonb)
        ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = now()`,
-      [req.params.key, JSON.stringify(req.body ?? {})]
+      [req.params.key, JSON.stringify(value)]
     );
-    res.json({ key: req.params.key, value: req.body });
+    res.json({ key: req.params.key, value });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "server error" });

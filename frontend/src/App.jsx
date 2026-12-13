@@ -774,10 +774,12 @@ export default function App({ user = null, onSignOut = null }) {
       return { ...d, months };
     });
   };
-  // Append a change to the log (date/time, field, old → new). Kept to the last 300 entries.
+  // Append a change to the log (date/time, who, field, old → new). Kept to the last 300 entries.
+  // "by" is shown straight away; the server sets the authoritative author when it saves.
+  const author = user ? (user.name || user.username) : null;
   const logChange = (label, oldV, newV) => setData((d) => {
     if (String(oldV) === String(newV)) return d;
-    const entry = { id: uid(), ts: Date.now(), month: d.selectedMonth, label, old: String(oldV ?? ""), next: String(newV ?? "") };
+    const entry = { id: uid(), ts: Date.now(), month: d.selectedMonth, label, old: String(oldV ?? ""), next: String(newV ?? ""), ...(author ? { by: author } : {}) };
     return { ...d, log: [entry, ...(d.log || [])].slice(0, 300) };
   });
 
@@ -1502,7 +1504,10 @@ export default function App({ user = null, onSignOut = null }) {
             <div style={St.logList}>
               {(data.log || []).map((l) => (
                 <div key={l.id} style={St.logRow}>
-                  <span style={St.logTime}>{dt(l.ts)}</span>
+                  <span style={St.logTime}>
+                    {dt(l.ts)}
+                    {l.by && <span style={St.logBy}>{l.by}</span>}
+                  </span>
                   <span style={St.logBody}>
                     <span style={St.logLabel}>{l.label}</span>
                     <span style={St.logChange}>
@@ -4256,6 +4261,7 @@ const St = {
   logRow: { display: "flex", gap: 12, alignItems: "baseline", padding: "7px 4px", borderBottom: `1px solid ${C.line}` },
   logTime: { fontSize: 12, color: C.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flexShrink: 0, minWidth: 96 },
   logBody: { display: "flex", flexWrap: "wrap", gap: "2px 10px", alignItems: "baseline", flex: 1 },
+  logBy: { display: "block", fontSize: 11.5, color: C.muted, marginTop: 2 },
   logLabel: { fontSize: 13.5, color: C.ink, fontWeight: 600 },
   logChange: { display: "inline-flex", alignItems: "baseline", gap: 6, fontSize: 13, fontVariantNumeric: "tabular-nums" },
   logOld: { color: C.muted, textDecoration: "line-through" },

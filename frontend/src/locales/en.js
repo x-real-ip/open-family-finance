@@ -195,7 +195,7 @@ export default {
     historyUnlockedHint: "This month is unlocked. Changes you make here only apply to this month.",
     historyUnlockBtn: "Unlock to edit",
     historyLockBtn: "Lock again",
-    logEmpty: "Not enough changes recorded yet. Value changes appear here with date, time, field, old and new value.",
+    logEmpty: "Not enough changes recorded yet. Value changes appear here with date, time, who made them, field, old and new value.",
     months: "{count} months",
     yearsShort: "{count} yr",
     makesOver: "makes over · {value} p/y",

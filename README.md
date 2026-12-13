@@ -53,6 +53,7 @@ numbers evolve over time.
   paperless document and contract dates) to other months, or copy an entire
   month's figures to other months.
 - **Change log** — every edit is recorded with date, time, old and new value.
+  With OpenID Connect sign-in it also shows who made the change.
 - **Statistics** — bar chart of each person's monthly contribution, a bar
   chart of income / government support / expenses / savings per month, and a
   pie chart of expenses by category. All charts can be limited to a custom
