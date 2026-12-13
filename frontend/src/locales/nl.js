@@ -509,6 +509,7 @@ export default {
     settingsFailed: "Opslaan mislukt: {error}",
     settingsLoadFailed: "De instellingen konden niet worden geladen: {error}",
     settingsForbidden: "Alleen beheerders kunnen de instellingen wijzigen.",
+    settingsHistory: "Geschiedenis",
     setting_LANGUAGE: "Taal",
     setting_APP_TITLE: "Titel van de app",
     setting_TZ: "Tijdzone",

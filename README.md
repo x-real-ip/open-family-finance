@@ -202,7 +202,9 @@ you fill in there goes before the env var. Empty a field to use the env var
 again. Passwords and tokens can be entered but are never shown or sent back.
 Signing in (`AUTH_MODE`, `OIDC_*`, `ALLOWED_*`, `ADMIN_*`), the database and
 `SESSION_SECRET` stay env-only, so a wrong value can't lock anyone out.
-Language and title apply after reloading the page.
+Language and title apply after reloading the page. The last 50 saves are
+listed at the bottom, with who made them and what changed (a password only
+as set or cleared).
 
 The values are kept in the database (table `app_settings`). Anyone with
 access to the database can read them, including passwords set in the app.

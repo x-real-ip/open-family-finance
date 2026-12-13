@@ -209,7 +209,8 @@ invullen, maar ze worden nooit getoond of teruggestuurd. Inloggen
 (`AUTH_MODE`, `OIDC_*`, `ALLOWED_*`, `ADMIN_*`), de database en
 `SESSION_SECRET` stel je alleen via de omgeving in, zodat een foute waarde
 niemand kan buitensluiten. Taal en titel gelden na het herladen van de
-pagina.
+pagina. Onderaan staan de laatste 50 wijzigingen, met wie ze deed en wat er
+veranderde (een wachtwoord alleen als ingesteld of gewist).
 
 De waarden staan in de database (tabel `app_settings`). Wie bij de database
 kan, kan ze lezen, ook wachtwoorden die je in de app hebt ingevuld.
