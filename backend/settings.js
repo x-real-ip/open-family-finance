@@ -37,7 +37,7 @@ export const SETTINGS = [
 ];
 const BY_NAME = new Map(SETTINGS.map((s) => [s.name, s]));
 
-export const REMINDER_DEFAULTS = { enabled: false, daysBefore: 3, recipients: "", overdue: true };
+export const REMINDER_DEFAULTS = { enabled: false, daysBefore: 3, recipients: "", overdue: true, defaultDay: null };
 
 let overrides = {};
 let reminders = { ...REMINDER_DEFAULTS };
@@ -158,11 +158,14 @@ export const parseRecipients = (s) => String(s || "").split(/[,;\s]+/).map((x) =
 
 export function cleanReminders(r) {
   const days = Math.round(Number(r?.daysBefore));
+  const defaultDay = Number(r?.defaultDay); // "", null and undefined are not a day
   return {
     enabled: Boolean(r?.enabled),
     daysBefore: Number.isFinite(days) ? Math.min(14, Math.max(1, days)) : REMINDER_DEFAULTS.daysBefore,
     recipients: String(r?.recipients ?? "").trim(),
     overdue: r?.overdue === undefined ? REMINDER_DEFAULTS.overdue : Boolean(r.overdue),
+    // The day for transfers without one of their own (e.g. payday); null: those are left out.
+    defaultDay: Number.isInteger(defaultDay) && defaultDay >= 1 && defaultDay <= 31 ? defaultDay : null,
   };
 }
 

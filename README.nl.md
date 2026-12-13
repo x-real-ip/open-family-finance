@@ -302,7 +302,10 @@ Zonder `SMTP_HOST` wordt er niets verstuurd, maar de PDF bekijken kan wel.
 De backend kan een herinnering mailen als een overboeking eraan komt maar
 nog niet is afgevinkt op de pagina *Overboekingen*. Dat geldt voor
 overboekingen met een dag van de maand: vaste lasten naar een rekening en
-vaste periodieke overboekingen naar een subrekening.
+vaste periodieke overboekingen naar een subrekening. Vul *Dag voor
+overboekingen zonder eigen dag* in (bijvoorbeeld je salarisdag) om ook de
+andere mee te nemen, zoals de maandelijkse inleg naar de gezamenlijke
+rekening en het sparen.
 
 Zet het aan in *Instellingen* › *Herinnering overboekingen*, kies hoeveel
 dagen van tevoren (1–14, standaard 3) en vul de ontvangers in. Elke
