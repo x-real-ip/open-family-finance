@@ -448,6 +448,7 @@ export default {
     reportColRate: "Interest",
     reportColBalance: "Balance",
     reportColWhen: "When",
+    reportColWho: "Who",
     reportColChange: "From → to",
     reportNoPrevious: "There's no earlier month to compare with.",
     reportChangesTitle: "What changed since {month}",

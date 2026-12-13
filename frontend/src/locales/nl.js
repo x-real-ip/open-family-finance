@@ -448,6 +448,7 @@ export default {
     reportColRate: "Rente",
     reportColBalance: "Saldo",
     reportColWhen: "Wanneer",
+    reportColWho: "Wie",
     reportColChange: "Van → naar",
     reportNoPrevious: "Er is geen eerdere maand om mee te vergelijken.",
     reportChangesTitle: "Wat is er veranderd t.o.v. {month}",

@@ -6,7 +6,7 @@
  */
 import PDFDocument from "pdfkit";
 import fs from "node:fs";
-import { buildReportContent } from "./content.js";
+import { logTable, buildReportContent } from "./content.js";
 
 // A Unicode font (€, −, →, ✓); Alpine: `apk add font-dejavu`. Without one,
 // fall back to Helvetica and swap the characters it can't draw.
@@ -152,8 +152,8 @@ export function renderReportPdf(raw, month, { lang = "nl", appTitle = "", timeZo
   const log = (m) => {
     if (!m.log.length) return;
     subtitle(L.t("reportLogTitle", { month: m.title }));
-    table([{ label: L.text.reportColWhen, width: 0.22, muted: true }, { label: L.text.sheetColLabel, width: 0.42 }, { label: L.text.reportColChange, width: 0.36 }],
-      m.log.map((x) => ({ cells: [L.dateTime(new Date(x.ts)), x.label, `${x.old || "—"} → ${x.next || "—"}`] })));
+    const { columns, rows } = logTable(m.log, L);
+    table(columns, rows);
   };
   log(R.current);
 
