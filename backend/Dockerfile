@@ -7,7 +7,7 @@ RUN apk add --no-cache font-dejavu
 ENV TZ=Europe/Amsterdam
 WORKDIR /app/backend
 COPY backend/package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 COPY backend/ ./
 COPY frontend/package.json ../frontend/package.json
 COPY frontend/src/finance.js ../frontend/src/finance.js
