@@ -59,7 +59,7 @@ test("booleans, time zone and reminder settings are read safely", () => {
   assert.equal(timeZone(), "UTC");
   setOverridesForTest({ TZ: "Not/AZone" });
   assert.equal(timeZone(), "Europe/Amsterdam", "an invalid zone falls back to the default");
-  assert.deepEqual(cleanReminders({ enabled: 1, daysBefore: "40", recipients: " a@example.com " }), { enabled: true, daysBefore: 14, recipients: "a@example.com" });
-  assert.deepEqual(cleanReminders({}), { enabled: false, daysBefore: 3, recipients: "" });
+  assert.deepEqual(cleanReminders({ enabled: 1, daysBefore: "40", recipients: " a@example.com ", overdue: false }), { enabled: true, daysBefore: 14, recipients: "a@example.com", overdue: false });
+  assert.deepEqual(cleanReminders({}), { enabled: false, daysBefore: 3, recipients: "", overdue: true }, "overdue reminders are on unless turned off");
   assert.deepEqual(parseRecipients("a@example.com; not-an-address, b@example.org"), ["a@example.com", "b@example.org"]);
 });

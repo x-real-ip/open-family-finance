@@ -37,7 +37,7 @@ export const SETTINGS = [
 ];
 const BY_NAME = new Map(SETTINGS.map((s) => [s.name, s]));
 
-export const REMINDER_DEFAULTS = { enabled: false, daysBefore: 3, recipients: "" };
+export const REMINDER_DEFAULTS = { enabled: false, daysBefore: 3, recipients: "", overdue: true };
 
 let overrides = {};
 let reminders = { ...REMINDER_DEFAULTS };
@@ -162,6 +162,7 @@ export function cleanReminders(r) {
     enabled: Boolean(r?.enabled),
     daysBefore: Number.isFinite(days) ? Math.min(14, Math.max(1, days)) : REMINDER_DEFAULTS.daysBefore,
     recipients: String(r?.recipients ?? "").trim(),
+    overdue: r?.overdue === undefined ? REMINDER_DEFAULTS.overdue : Boolean(r.overdue),
   };
 }
 
