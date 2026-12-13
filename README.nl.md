@@ -180,6 +180,7 @@ gebruikt:
 | `ADMIN_USERS`, `ADMIN_GROUPS` | *(iedereen die is ingelogd)* | Modus `oidc`: wie de [instellingen](#instellingen-in-de-app) mag openen, vergeleken zoals bij de lijsten hierboven (bijv. `ADMIN_GROUPS=admins`). Bij `none` of `token` mag iedereen. Backend |
 | `SESSION_SECRET`        | *(gegenereerd, bewaard in de database)* | Modus `oidc`: ondertekent de sessiecookie. Backend |
 | `SESSION_DAYS`          | `30`                       | Modus `oidc`: hoe lang een login geldig blijft. Backend |
+| `SETTINGS_KEY`          | *(niet ingesteld = niet versleuteld)* | Een lange willekeurige tekst: versleutelt wachtwoorden en tokens die je in de [instellingen](#instellingen-in-de-app) invult in de database. Bewaar hem goed: zonder sleutel zijn ze niet meer te lezen. Backend |
 | `LANGUAGE`              | `nl`                       | UI-taal: `nl` of `en` |
 | `APP_TITLE`             | `Open Family Finance`      | Paginatitel/kop die in de app wordt getoond |
 | `PAPERLESS_ENABLED`     | `false`                    | Zet de paperless-ngx-correspondentintegratie aan, zowel de backend-proxy als de frontend-UI (zie hieronder) |
@@ -212,8 +213,12 @@ niemand kan buitensluiten. Taal en titel gelden na het herladen van de
 pagina. Onderaan staan de laatste 50 wijzigingen, met wie ze deed en wat er
 veranderde (een wachtwoord alleen als ingesteld of gewist).
 
-De waarden staan in de database (tabel `app_settings`). Wie bij de database
-kan, kan ze lezen, ook wachtwoorden die je in de app hebt ingevuld.
+De waarden staan in de database (tabel `app_settings`). Stel `SETTINGS_KEY`
+in om wachtwoorden en tokens daar versleuteld op te slaan; eerder opgeslagen
+waarden worden bij de volgende start versleuteld. Zonder sleutel kan wie bij
+de database kan ze lezen. Raakt de sleutel kwijt of verandert hij, dan
+gelden ze als niet ingesteld (het paneel meldt dat) tot je ze opnieuw
+invult.
 
 ## Inloggen
 

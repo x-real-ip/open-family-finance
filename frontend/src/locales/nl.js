@@ -503,6 +503,7 @@ export default {
     settingsSecretSetApp: "Ingesteld in de app. Laat leeg om te houden.",
     settingsSecretClear: "Wissen, terug naar ENV",
     settingsSecretUndo: "Toch niet wissen",
+    settingsSecretLocked: "Opgeslagen, maar niet te ontsleutelen: SETTINGS_KEY ontbreekt of is veranderd. Vul het opnieuw in of wis het.",
     settingsSave: "Opslaan",
     settingsSaving: "Opslaan…",
     settingsSaved: "Opgeslagen. Taal en titel gelden zodra je de pagina herlaadt.",

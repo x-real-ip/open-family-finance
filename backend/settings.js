@@ -12,11 +12,16 @@
  * Overrides are kept in their own table, not in app_state, which the
  * frontend can read through /api/state: secrets (SMTP_PASS,
  * PAPERLESS_API_TOKEN) can be set in the app but are never sent back.
+ * With SETTINGS_KEY set, secrets are stored encrypted (AES-256-GCM), so the
+ * database alone does not reveal them; ones stored before are encrypted at
+ * startup. A secret that cannot be decrypted (key missing or changed)
+ * counts as not set, and is kept as it is for when the right key is back.
  *
  * Also kept here: the reminder e-mail's settings (see reminders.js), which
  * have no env var, and a history of who changed what (the last
  * HISTORY_SIZE saves; a secret only as "set" or "cleared").
  */
+import crypto from "node:crypto";
 import { pool } from "./db.js";
 
 export const SETTINGS = [
@@ -43,9 +48,51 @@ export const REMINDER_DEFAULTS = { enabled: false, daysBefore: 3, recipients: ""
 export const HISTORY_SIZE = 50;
 const SECRET_SET = "•••";
 
-let overrides = {};
+let overrides = {}; // in memory, secrets decrypted
+let locked = {}; // secrets as stored that could not be decrypted
 let reminders = { ...REMINDER_DEFAULTS };
 let history = [];
+
+// ---------- Encrypting secrets ----------
+
+const ENC_PREFIX = "enc:v1:";
+/** The key from SETTINGS_KEY (any string), or null when it is not set. */
+export function keyFrom(raw) {
+  const v = String(raw ?? "").trim();
+  return v ? crypto.createHash("sha256").update(v).digest() : null;
+}
+let key = keyFrom(process.env.SETTINGS_KEY);
+/** For tests: use another key (a string, or null for none). */
+export function setKeyForTest(raw) { key = keyFrom(raw); }
+
+export const isEncrypted = (v) => typeof v === "string" && v.startsWith(ENC_PREFIX);
+
+export function encryptValue(plain, k) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", k, iv);
+  const data = Buffer.concat([cipher.update(String(plain), "utf8"), cipher.final()]);
+  return `${ENC_PREFIX}${[iv, cipher.getAuthTag(), data].map((b) => b.toString("base64url")).join(":")}`;
+}
+
+/** The plain value; throws when it cannot be decrypted with `k`. */
+export function decryptValue(stored, k) {
+  if (!isEncrypted(stored)) return stored;
+  if (!k) throw new Error("SETTINGS_KEY is not set");
+  const [iv, tag, data] = stored.slice(ENC_PREFIX.length).split(":").map((p) => Buffer.from(p, "base64url"));
+  const decipher = crypto.createDecipheriv("aes-256-gcm", k, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+}
+
+const isSecret = (name) => BY_NAME.get(name)?.type === "secret";
+
+// Stored form of the overrides: secrets encrypted when there is a key, and
+// the ones that could not be decrypted kept as they were.
+function toStored(o) {
+  const out = { ...locked };
+  for (const [name, v] of Object.entries(o)) out[name] = isSecret(name) && key ? encryptValue(v, key) : v;
+  return out;
+}
 
 const envValue = (name) => {
   const v = process.env[name];
@@ -93,7 +140,21 @@ async function writeRow(key, value) {
 /** (Re)reads what was saved in the app. Also run regularly, for a second replica's changes. */
 export async function loadSettings() {
   const [o, r, h] = await Promise.all([readRow("overrides"), readRow("reminders"), readRow("history")]);
-  overrides = o && typeof o === "object" ? o : {};
+  const next = {};
+  const failed = {};
+  for (const [name, v] of Object.entries(o && typeof o === "object" ? o : {})) {
+    if (!isSecret(name)) { next[name] = v; continue; }
+    try {
+      next[name] = decryptValue(v, key);
+    } catch {
+      failed[name] = v;
+    }
+  }
+  if (Object.keys(failed).length && Object.keys(failed).join() !== Object.keys(locked).join()) {
+    console.error(`Settings: cannot decrypt ${Object.keys(failed).join(", ")}; SETTINGS_KEY is missing or not the one they were saved with. They count as not set.`);
+  }
+  overrides = next;
+  locked = failed;
   reminders = cleanReminders(r ?? {});
   history = Array.isArray(h) ? h : [];
 }
@@ -107,7 +168,21 @@ export async function initSettings() {
     );
   `);
   await loadSettings();
+  await encryptStoredSecrets();
   setInterval(() => loadSettings().catch((e) => console.error("Reloading settings failed:", e.message)), 60 * 1000).unref();
+}
+
+/** At startup: secrets stored before there was a key get encrypted now. */
+export async function encryptStoredSecrets() {
+  const stored = (await readRow("overrides")) ?? {};
+  const plain = Object.keys(stored).filter((name) => isSecret(name) && !isEncrypted(stored[name]));
+  if (!plain.length) return;
+  if (!key) {
+    console.warn(`Settings: ${plain.join(", ")} stored without encryption; set SETTINGS_KEY to encrypt them.`);
+    return;
+  }
+  await writeRow("overrides", toStored(overrides));
+  console.log(`Settings: encrypted ${plain.join(", ")}`);
 }
 
 // ---------- Checking and saving ----------
@@ -172,7 +247,9 @@ export function overrideChanges(before, after) {
 export async function saveOverrides(changes) {
   const next = applyChanges(overrides, changes);
   const changed = overrideChanges(overrides, next);
-  if (changed.length) await writeRow("overrides", next);
+  // A secret set or cleared again no longer needs its undecryptable old value.
+  for (const name of Object.keys(changes ?? {})) delete locked[name];
+  if (changed.length || Object.keys(changes ?? {}).some((n) => isSecret(n))) await writeRow("overrides", toStored(next));
   overrides = next;
   return changed;
 }
@@ -224,7 +301,7 @@ export function describeSettings() {
     const env = envValue(def.name);
     const source = present(override) ? "app" : env !== undefined ? "env" : "default";
     const base = { name: def.name, group: def.group, type: def.type, source, ...(def.options ? { options: def.options } : {}) };
-    if (def.type === "secret") return { ...base, set: source !== "default", envSet: env !== undefined };
+    if (def.type === "secret") return { ...base, set: source !== "default", envSet: env !== undefined, ...(locked[def.name] ? { locked: true } : {}) };
     return { ...base, value: present(override) ? String(override) : "", env: env ?? "", default: def.default };
   });
 }

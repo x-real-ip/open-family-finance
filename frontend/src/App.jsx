@@ -1938,8 +1938,9 @@ function SettingsPanel({ onClose }) {
           <input type="password" autoComplete="new-password" value={secrets[x.name] || ""} placeholder={TXT.settingsSecretPlaceholder} disabled={Boolean(clearing[x.name])}
             onChange={(e) => setSecrets((s) => ({ ...s, [x.name]: e.target.value }))} style={St.drawerInput} />
           <div style={St.drawerMuted}>
-            {inApp ? TXT.settingsSecretSetApp : x.envSet ? TXT.settingsSourceEnvSecret : TXT.settingsNotSet}
-            {x.source === "app" && (
+            {x.locked && !clearing[x.name] ? <span style={{ color: C.exp }}>{TXT.settingsSecretLocked}</span>
+              : inApp ? TXT.settingsSecretSetApp : x.envSet ? TXT.settingsSourceEnvSecret : TXT.settingsNotSet}
+            {(x.source === "app" || x.locked) && (
               <> · <button type="button" onClick={() => setClearing((c) => ({ ...c, [x.name]: !c[x.name] }))} style={St.linkBtn}>
                 {clearing[x.name] ? TXT.settingsSecretUndo : TXT.settingsSecretClear}
               </button></>
