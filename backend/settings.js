@@ -14,7 +14,8 @@
  * PAPERLESS_API_TOKEN) can be set in the app but are never sent back.
  *
  * Also kept here: the reminder e-mail's settings (see reminders.js), which
- * have no env var.
+ * have no env var, and a history of who changed what (the last
+ * HISTORY_SIZE saves; a secret only as "set" or "cleared").
  */
 import { pool } from "./db.js";
 
@@ -39,8 +40,12 @@ const BY_NAME = new Map(SETTINGS.map((s) => [s.name, s]));
 
 export const REMINDER_DEFAULTS = { enabled: false, daysBefore: 3, recipients: "", overdue: true, defaultDay: null };
 
+export const HISTORY_SIZE = 50;
+const SECRET_SET = "•••";
+
 let overrides = {};
 let reminders = { ...REMINDER_DEFAULTS };
+let history = [];
 
 const envValue = (name) => {
   const v = process.env[name];
@@ -69,6 +74,7 @@ export function timeZone() {
 }
 
 export const reminderSettings = () => ({ ...reminders });
+export const settingsHistory = () => history.map((h) => ({ ...h, changes: h.changes.map((c) => ({ ...c })) }));
 
 /** Replaces the overrides in memory only; for tests, which have no database. */
 export function setOverridesForTest(o) { overrides = { ...o }; }
@@ -86,9 +92,10 @@ async function writeRow(key, value) {
 
 /** (Re)reads what was saved in the app. Also run regularly, for a second replica's changes. */
 export async function loadSettings() {
-  const [o, r] = await Promise.all([readRow("overrides"), readRow("reminders")]);
+  const [o, r, h] = await Promise.all([readRow("overrides"), readRow("reminders"), readRow("history")]);
   overrides = o && typeof o === "object" ? o : {};
   reminders = cleanReminders(r ?? {});
+  history = Array.isArray(h) ? h : [];
 }
 
 export async function initSettings() {
@@ -147,10 +154,27 @@ export function applyChanges(current, changes) {
   return next;
 }
 
+/** What changed between two sets of overrides, for the history; secrets without their value. */
+export function overrideChanges(before, after) {
+  const out = [];
+  for (const def of SETTINGS) {
+    const from = before[def.name] ?? "";
+    const to = after[def.name] ?? "";
+    if (from === to) continue;
+    out.push(def.type === "secret"
+      ? { name: def.name, from: from ? SECRET_SET : "", to: to ? SECRET_SET : "" }
+      : { name: def.name, from: String(from), to: String(to) });
+  }
+  return out;
+}
+
+/** Saves changes to the overrides; returns what changed (see overrideChanges). */
 export async function saveOverrides(changes) {
   const next = applyChanges(overrides, changes);
-  await writeRow("overrides", next);
+  const changed = overrideChanges(overrides, next);
+  if (changed.length) await writeRow("overrides", next);
   overrides = next;
+  return changed;
 }
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -169,10 +193,23 @@ export function cleanReminders(r) {
   };
 }
 
+/** Saves reminder settings; returns what changed, named "reminders.<field>". */
 export async function saveReminders(patch) {
   const next = cleanReminders({ ...reminders, ...patch });
-  await writeRow("reminders", next);
+  const show = (v) => v === null || v === undefined ? "" : String(v);
+  const changed = Object.keys(next).filter((k) => show(next[k]) !== show(reminders[k]))
+    .map((k) => ({ name: `reminders.${k}`, from: show(reminders[k]), to: show(next[k]) }));
+  if (changed.length) await writeRow("reminders", next);
   reminders = next;
+  return changed;
+}
+
+/** Adds one save to the history (newest first), when anything changed. */
+export async function recordHistory(by, changes, now = new Date()) {
+  if (!changes.length) return;
+  const stored = await readRow("history");
+  history = [{ ts: now.toISOString(), by: by || null, changes }, ...(Array.isArray(stored) ? stored : [])].slice(0, HISTORY_SIZE);
+  await writeRow("history", history);
 }
 
 // ---------- For the settings page ----------

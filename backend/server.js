@@ -34,7 +34,7 @@
  * Settings (see settings.js) override the env vars; changing them needs an
  * admin (ADMIN_GROUPS / ADMIN_USERS). The reminder e-mail is in reminders.js.
  *   GET  /api/public-config              -> { language, appTitle, paperlessEnabled } (open, nothing secret)
- *   GET  /api/settings                   -> { settings, reminders, reminderStatus, smtpConfigured }
+ *   GET  /api/settings                   -> { settings, reminders, reminderStatus, smtpConfigured, history }
  *   PUT  /api/settings { values, reminders } -> same as GET | 400
  *   POST /api/settings/reminders/send    -> { count, recipients } | 400/503
  * Startup retries the database connection, so boot order does not matter.
@@ -42,7 +42,7 @@
 import express from "express";
 import { pool, initDb } from "./db.js";
 import { authConfig, authRoutes, initAuth, requireAuth, requireAdmin } from "./auth.js";
-import { initSettings, loadSettings, describeSettings, reminderSettings, saveOverrides, saveReminders, publicConfig } from "./settings.js";
+import { initSettings, loadSettings, describeSettings, reminderSettings, saveOverrides, saveReminders, recordHistory, settingsHistory, publicConfig } from "./settings.js";
 import { readReminderStatus, sendReminderNow, startReminders } from "./reminders.js";
 import { authorName, stampLog } from "./changelog.js";
 import { readState, writeState, expectedRevision, ConflictError } from "./state.js";
@@ -232,7 +232,7 @@ app.get("/api/public-config", (_req, res) => {
 
 async function settingsResponse() {
   await loadSettings();
-  return { settings: describeSettings(), reminders: reminderSettings(), reminderStatus: await readReminderStatus(), smtpConfigured: smtpConfigured() };
+  return { settings: describeSettings(), reminders: reminderSettings(), reminderStatus: await readReminderStatus(), smtpConfigured: smtpConfigured(), history: settingsHistory() };
 }
 
 app.get("/api/settings", requireAdmin, async (_req, res) => {
@@ -245,14 +245,16 @@ app.get("/api/settings", requireAdmin, async (_req, res) => {
 });
 
 app.put("/api/settings", requireAdmin, async (req, res) => {
+  let changed;
   try {
-    await saveOverrides(req.body?.values ?? {});
+    changed = await saveOverrides(req.body?.values ?? {});
   } catch (e) {
     return res.status(400).json({ error: e.message });
   }
   try {
-    if (req.body?.reminders) await saveReminders(req.body.reminders);
-    console.log(`Settings changed by ${req.user.username}`);
+    if (req.body?.reminders) changed = [...changed, ...(await saveReminders(req.body.reminders))];
+    await recordHistory(authorName(req.user), changed);
+    if (changed.length) console.log(`Settings changed by ${req.user.username}: ${changed.map((c) => c.name).join(", ")}`);
     res.json(await settingsResponse());
   } catch (e) {
     console.error(e);

@@ -1967,6 +1967,14 @@ function SettingsPanel({ onClose }) {
     );
   };
   const section = (label, body) => <section key={label} style={St.drawerSection}><div style={St.drawerLabel}>{label}</div>{body}</section>;
+  // Names and values in the history, as the panel shows them.
+  const REMINDER_LABELS = { enabled: TXT.reminderEnabled, overdue: TXT.reminderOverdue, daysBefore: TXT.reminderDaysBefore, defaultDay: TXT.reminderDefaultDay, recipients: TXT.reminderRecipients };
+  const settingLabel = (name) => name.startsWith("reminders.") ? `${TXT.settingsGroupReminders}: ${REMINDER_LABELS[name.slice(10)] || name.slice(10)}` : (TXT[`setting_${name}`] || name);
+  const shownChange = (name, v) => {
+    const def = server?.settings.find((x) => x.name === name);
+    const bool = def?.type === "bool" || name === "reminders.enabled" || name === "reminders.overdue";
+    return bool && v ? (v === "true" ? TXT.settingsOn : TXT.settingsOff) : v;
+  };
   const status = server?.reminderStatus || {};
   const fmt = (iso) => new Intl.DateTimeFormat(getRuntimeDateLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
   const recipients = validEmails(rem?.recipients);
@@ -2024,6 +2032,29 @@ function SettingsPanel({ onClose }) {
                   </button>
                 </div>
               </>
+            ))}
+
+            {(server.history || []).length > 0 && section(TXT.settingsHistory, (
+              <div style={St.logList}>
+                {server.history.map((h, i) => (
+                  <div key={i} style={St.logRow}>
+                    <span style={St.logTime}>
+                      {fmt(h.ts)}
+                      {h.by && <span style={St.logBy}>{h.by}</span>}
+                    </span>
+                    <span style={{ ...St.logBody, flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+                      {h.changes.map((c) => (
+                        <span key={c.name} style={St.logChange}>
+                          <span style={St.logLabel}>{settingLabel(c.name)}</span>
+                          <span style={St.logOld}>{shownChange(c.name, c.from) || "—"}</span>
+                          <span style={St.logArrow}>→</span>
+                          <span style={St.logNew}>{shownChange(c.name, c.to) || "—"}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
             ))}
 
             <div style={St.settingsFooter}>

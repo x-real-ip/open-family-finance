@@ -509,6 +509,7 @@ export default {
     settingsFailed: "Saving failed: {error}",
     settingsLoadFailed: "The settings could not be loaded: {error}",
     settingsForbidden: "Only admins can change the settings.",
+    settingsHistory: "History",
     setting_LANGUAGE: "Language",
     setting_APP_TITLE: "App title",
     setting_TZ: "Time zone",
