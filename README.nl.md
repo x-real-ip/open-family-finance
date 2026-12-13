@@ -307,7 +307,9 @@ vaste periodieke overboekingen naar een subrekening.
 Zet het aan in *Instellingen* › *Herinnering overboekingen*, kies hoeveel
 dagen van tevoren (1–14, standaard 3) en vul de ontvangers in. Elke
 overboeking wordt één keer per maand gemeld; de mail noemt alle openstaande
-overboekingen in die periode. *Stuur nu een test* verstuurt wat er nu open
+overboekingen in die periode. Staat een overboeking de dag na de geplande
+dag nog open, dan volgt nog één herinnering (tot een week erna); zet dat
+uit met *Ook herinneren als de dag voorbij is*. *Stuur nu een test* verstuurt wat er nu open
 staat. Hiervoor is SMTP nodig, ingesteld in *Instellingen* of via de
 omgevingsvariabelen.
 

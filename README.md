@@ -297,7 +297,9 @@ savings sub-account.
 
 In *Settings* › *Transfer reminder*, turn it on, choose how many days ahead
 (1–14, default 3) and fill in the recipients. Each transfer is announced
-once per month; the e-mail lists every open transfer in that window.
+once per month; the e-mail lists every open transfer in that window. A
+transfer still open the day after its day is announced once more (up to a
+week later); turn that off with *Also remind when the day has passed*.
 *Send a test now* sends what is open right now. It needs SMTP, set in
 *Settings* or through the env vars.
 

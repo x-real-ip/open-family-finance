@@ -1901,10 +1901,10 @@ function SettingsPanel({ onClose }) {
     }
     return out;
   };
-  const remChanged = Boolean(server && rem) && (rem.enabled !== server.reminders.enabled || rem.recipients !== server.reminders.recipients || rem.daysBefore !== String(server.reminders.daysBefore));
+  const remChanged = Boolean(server && rem) && (rem.enabled !== server.reminders.enabled || rem.overdue !== server.reminders.overdue || rem.recipients !== server.reminders.recipients || rem.daysBefore !== String(server.reminders.daysBefore));
   const dirty = Boolean(server) && (Object.keys(changes()).length > 0 || remChanged);
   const save = async () => {
-    const r = await settingsApi.save(changes(), { enabled: rem.enabled, daysBefore: Number(rem.daysBefore) || 3, recipients: rem.recipients });
+    const r = await settingsApi.save(changes(), { enabled: rem.enabled, overdue: rem.overdue, daysBefore: Number(rem.daysBefore) || 3, recipients: rem.recipients });
     apply(r);
     return r;
   };
@@ -1994,6 +1994,10 @@ function SettingsPanel({ onClose }) {
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer", marginTop: 10 }}>
                   <input type="checkbox" checked={rem.enabled} onChange={(e) => setRem((r) => ({ ...r, enabled: e.target.checked }))} />
                   {TXT.reminderEnabled}
+                </label>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer", marginTop: 8 }}>
+                  <input type="checkbox" checked={rem.overdue} onChange={(e) => setRem((r) => ({ ...r, overdue: e.target.checked }))} />
+                  {TXT.reminderOverdue}
                 </label>
                 <PanelField label={TXT.reminderDaysBefore} info={TXT.reminderDaysBeforeInfo}>
                   <input inputMode="numeric" value={rem.daysBefore} style={{ ...St.drawerInput, maxWidth: 90 }}

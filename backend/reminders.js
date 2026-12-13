@@ -7,8 +7,12 @@
  * `daysBefore` days ahead; next month's transfers count too, near the end of
  * a month. Day 31 in a shorter month means its last day.
  *
- * Each transfer is announced once per month: the e-mail goes out when at
- * least one transfer is newly in the window, and lists every open one in it.
+ * When `overdue` is on, a transfer still open the day after its day is
+ * announced once more, up to OVERDUE_DAYS later (also into the next month).
+ *
+ * Each transfer is announced once per month before its day (and once after,
+ * when overdue): the e-mail goes out when at least one transfer is newly in
+ * the window, and lists every open one in it.
  * Recipients, the number of days and on/off are set on the settings page
  * (settings.js). What was sent is kept under its own key in app_state, like
  * the monthly report's status. A failed send is retried after an hour.
@@ -24,17 +28,24 @@ export const REMINDER_STATUS_KEY = "open-family-finance:reminder-status";
 const daysIn = (month) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
 const dayNumber = (month, day) => { const [y, m] = month.split("-").map(Number); return Date.UTC(y, m - 1, day) / 86_400_000; };
 
-/** The open transfers due from `now` (a { month, day }) up to `daysBefore` days ahead, soonest first. */
-export function dueTransfers(data, now, daysBefore, lang = "nl") {
+export const OVERDUE_DAYS = 7;
+
+/**
+ * The open transfers due from `now` (a { month, day }) up to `daysBefore`
+ * days ahead, soonest first; with `overdue`, also those whose day was 1 to
+ * OVERDUE_DAYS days ago (daysLeft negative).
+ */
+export function dueTransfers(data, now, daysBefore, lang = "nl", { overdue = false } = {}) {
   const start = dayNumber(now.month, now.day);
+  const from = overdue ? -OVERDUE_DAYS : 0;
   const out = [];
-  for (const month of [now.month, shiftMonth(now.month, 1)]) {
+  for (const month of [shiftMonth(now.month, -1), now.month, shiftMonth(now.month, 1)]) {
     for (const tr of monthTransfers(data, month, lang)) {
       const day = Math.round(Number(tr.day));
       if (tr.ticked || !Number.isFinite(day) || day < 1) continue;
       const due = Math.min(day, daysIn(month));
       const daysLeft = dayNumber(month, due) - start;
-      if (daysLeft < 0 || daysLeft > daysBefore) continue;
+      if (daysLeft < from || daysLeft > daysBefore) continue;
       out.push({ id: `${month}|${tr.key}`, month, day: due, daysLeft, from: tr.from, to: tr.to, amount: tr.amount, purpose: tr.purpose });
     }
   }
@@ -45,7 +56,8 @@ export function dueTransfers(data, now, daysBefore, lang = "nl") {
 export function reminderMail(items, { lang = "nl", appTitle = "", daysBefore = 3, appUrl = "", test = false } = {}) {
   const L = localeFor(lang);
   const title = appTitle || L.text.appTitle;
-  const when = (i) => i.daysLeft === 0 ? L.text.reminderToday : i.daysLeft === 1 ? L.text.reminderTomorrow : L.t("reminderInDays", { n: i.daysLeft });
+  const when = (i) => i.daysLeft === 0 ? L.text.reminderToday : i.daysLeft === 1 ? L.text.reminderTomorrow
+    : i.daysLeft === -1 ? L.text.reminderYesterday : i.daysLeft < 0 ? L.t("reminderDaysAgo", { n: -i.daysLeft }) : L.t("reminderInDays", { n: i.daysLeft });
   const lines = items.map((i) => {
     const line = L.t("reminderMailLine", { date: L.dayMonth(i.month, i.day), when: when(i), amount: L.eur(i.amount), from: i.from, to: i.to });
     return `- ${line}${i.purpose ? `\n  ${i.purpose}` : ""}`;
@@ -76,9 +88,11 @@ export async function checkReminders(now = new Date()) {
     const data = await loadState();
     if (!data) return;
     const day = today(now);
-    const items = dueTransfers(data, day, settings.daysBefore, setting("LANGUAGE"));
+    const items = dueTransfers(data, day, settings.daysBefore, setting("LANGUAGE"), { overdue: settings.overdue });
     const notified = status.notified || {};
-    const fresh = items.filter((i) => !notified[i.id]);
+    // Before its day and after it are two announcements of the same transfer.
+    const noticeId = (i) => i.daysLeft < 0 ? `${i.id}|overdue` : i.id;
+    const fresh = items.filter((i) => !notified[noticeId(i)]);
     if (!fresh.length) return;
     try {
       await sendMail({ to: recipients.join(", "), ...reminderMail(items, mailOptions(settings.daysBefore)) });
@@ -90,7 +104,7 @@ export async function checkReminders(now = new Date()) {
     // Forget months long gone, so the list stays small.
     const oldest = shiftMonth(day.month, -2);
     const keep = Object.fromEntries(Object.entries(notified).filter(([id]) => id.slice(0, 7) >= oldest));
-    for (const i of fresh) keep[i.id] = now.toISOString();
+    for (const i of fresh) keep[noticeId(i)] = now.toISOString();
     await mergeKey(REMINDER_STATUS_KEY, { notified: keep, lastSentAt: now.toISOString(), lastCount: items.length, lastRecipients: recipients, lastError: null, lastErrorAt: null });
     console.log(`Reminder sent: ${items.length} open transfer(s) to ${recipients.length} recipient(s)`);
   } catch (e) {
@@ -106,7 +120,7 @@ export async function sendReminderNow() {
   const recipients = parseRecipients(settings.recipients);
   if (!recipients.length) throw new Error("no recipients");
   const data = await loadState();
-  const items = data ? dueTransfers(data, today(), settings.daysBefore, setting("LANGUAGE")) : [];
+  const items = data ? dueTransfers(data, today(), settings.daysBefore, setting("LANGUAGE"), { overdue: settings.overdue }) : [];
   await sendMail({ to: recipients.join(", "), ...reminderMail(items, { ...mailOptions(settings.daysBefore), test: true }) });
   return { count: items.length, recipients };
 }

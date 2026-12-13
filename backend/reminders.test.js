@@ -1,7 +1,7 @@
 // Tests for reminders.js. Run with `npm test` in backend/. No database needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dueTransfers, reminderMail } from "./reminders.js";
+import { dueTransfers, reminderMail, OVERDUE_DAYS } from "./reminders.js";
 
 // A household with two transfers that have a day: fixed costs to an account
 // (day 5) and a fixed standing order to a savings sub-account (day 31).
@@ -69,4 +69,27 @@ test("the test e-mail says so when nothing is open", () => {
   const mail = reminderMail([], { lang: "en", daysBefore: 3, test: true });
   assert.match(mail.subject, /test of the transfer reminder/);
   assert.match(mail.text, /No transfers are open in the next 3 days/);
+});
+
+test("with overdue on, a transfer still open after its day is due, up to a week", () => {
+  const overdue = { overdue: true };
+  const [late] = dueTransfers(household(), { month: "2026-12", day: 6 }, 3, "nl", overdue);
+  assert.deepEqual([late.to, late.daysLeft], ["Bills account", -1]);
+  assert.equal(dueTransfers(household(), { month: "2026-12", day: 5 + OVERDUE_DAYS }, 3, "nl", overdue).filter((d) => d.day === 5).length, 1);
+  assert.equal(dueTransfers(household(), { month: "2026-12", day: 6 + OVERDUE_DAYS }, 3, "nl", overdue).filter((d) => d.day === 5).length, 0);
+});
+
+test("an overdue transfer from last month counts, unless it was ticked off", () => {
+  const due = dueTransfers(household(), { month: "2027-01", day: 2 }, 1, "nl", { overdue: true });
+  assert.deepEqual(due.map((d) => [d.month, d.day, d.daysLeft]), [["2026-12", 31, -2]]);
+  const key = due[0].id.slice("2026-12|".length);
+  assert.deepEqual(dueTransfers(household({ "2026-12": { [key]: 150 } }), { month: "2027-01", day: 2 }, 1, "nl", { overdue: true }), []);
+});
+
+test("the e-mail says how long ago an overdue transfer was", () => {
+  const due = dueTransfers(household(), { month: "2026-12", day: 8 }, 3, "en", { overdue: true });
+  const mail = reminderMail(due, { lang: "en" });
+  assert.match(mail.text, /\(3 days ago\): €1,000\.00/);
+  const yesterday = reminderMail(dueTransfers(household(), { month: "2026-12", day: 6 }, 3, "en", { overdue: true }), { lang: "en" });
+  assert.match(yesterday.text, /\(yesterday\)/);
 });
