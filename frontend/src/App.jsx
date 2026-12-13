@@ -33,7 +33,7 @@ import {
   ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell, AreaChart, Area,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, Sankey, Rectangle, Layer,
 } from "recharts";
-import { storage, paperless, report as reportApi, settings as settingsApi, PAPERLESS_ENABLED } from "./api";
+import { storage, paperless, report as reportApi, settings as settingsApi, PAPERLESS_ENABLED, ConflictError } from "./api";
 import { LANG, TXT, t, getRuntimeCurrencyLocale, getRuntimeDateLocale, getRuntimeAppTitle } from "./i18n";
 import {
   DEFAULT_PERSON, DEFAULT_FIGURES, num, round2, clamp01, toMonthly, monthlyOf, monthlyInc,
@@ -361,13 +361,26 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
   // Only "not found" (storage.get → null) counts as a genuinely new install.
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Saving against lost updates (see api.js): the revision the data on screen
+  // is based on, and whether someone else saved in between (their revision).
+  const revisionRef = useRef(null);
+  const [conflict, setConflict] = useState(null);
+  // Data that just came from the server needs no saving back.
+  const skipSaveRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const takeServerState = (res) => {
+    revisionRef.current = res ? res.revision : 0;
+    if (res && res.value) { skipSaveRef.current = true; setData(normalize(JSON.parse(res.value))); }
+  };
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         const res = await storage.get(KEY);
         if (!active) return;
-        if (res && res.value) setData(normalize(JSON.parse(res.value)));
+        takeServerState(res);
+        setConflict(null);
         setLoadError(false);
         setLoaded(true);
       } catch (e) {
@@ -378,15 +391,50 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
     return () => { active = false; };
   }, [loadAttempt]);
 
+  // One save of what is on screen; a conflict stops autosaving until the
+  // user chooses (see the banner). `force` saves over the other version.
+  const saveNow = async (force = false) => {
+    if (conflict !== null && !force) throw new Error("conflict");
+    const based = force ? conflict : revisionRef.current;
+    try {
+      const r = await storage.set(KEY, JSON.stringify(dataRef.current), based);
+      revisionRef.current = r.revision;
+      setConflict(null);
+      setSaved(true);
+    } catch (e) {
+      if (e instanceof ConflictError) setConflict(e.revision);
+      setSaved(false);
+      throw e;
+    }
+  };
   useEffect(() => {
     if (!loaded) return;
+    if (skipSaveRef.current) { skipSaveRef.current = false; setSaved(true); return; }
     setSaved(false);
+    if (conflict !== null) return;
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      try { await storage.set(KEY, JSON.stringify(data)); setSaved(true); } catch (e) { setSaved(false); }
-    }, 500);
+    saveTimer.current = setTimeout(() => { saveNow().catch(() => {}); }, 500);
     return () => clearTimeout(saveTimer.current);
   }, [data, loaded]);
+
+  // Back on the tab with nothing unsaved: take what others saved meanwhile,
+  // so editing starts from the latest version (fewer conflicts).
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  useEffect(() => {
+    if (!loaded) return;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || !savedRef.current || conflict !== null) return;
+      const before = dataRef.current;
+      try {
+        const res = await storage.get(KEY);
+        if (res && res.revision !== revisionRef.current && dataRef.current === before && savedRef.current) takeServerState(res);
+      } catch { /* try again next time */ }
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
+  }, [loaded, conflict]);
 
   // ── Derived state for the selected month ──
   const sel = data.selectedMonth;
@@ -1279,6 +1327,17 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
           </div>
         )}
 
+        {conflict !== null && (
+          <div style={St.errorBanner} role="alert">
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span style={{ flex: 1 }}>{TXT.conflictBanner}</span>
+            <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" onClick={() => setLoadAttempt((n) => n + 1)} style={St.historyBannerBtn}>{TXT.conflictLoadLatest}</button>
+              <button type="button" onClick={() => saveNow(true).catch(() => {})} style={St.historyBannerBtn}>{TXT.conflictKeepMine}</button>
+            </span>
+          </div>
+        )}
+
         {loadError && (
           <div style={St.errorBanner} role="alert">
             <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -1765,7 +1824,7 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
 
         <footer style={St.footer} className="appFooter">
           <span style={St.saveState}>
-            {loadError ? (<><AlertTriangle size={14} style={{ color: C.exp }} /> {TXT.loadFailed.split(".")[0]}</>) : !loaded ? (<><Loader2 size={14} className="spin" /> {TXT.loading}</>) : saved ? (<><Check size={14} style={{ color: C.save }} /> {TXT.saved}</>) : (<><Loader2 size={14} className="spin" /> {TXT.saving}</>) }
+            {loadError ? (<><AlertTriangle size={14} style={{ color: C.exp }} /> {TXT.loadFailed.split(".")[0]}</>) : conflict !== null ? (<><AlertTriangle size={14} style={{ color: C.exp }} /> {TXT.conflictShort}</>) : !loaded ? (<><Loader2 size={14} className="spin" /> {TXT.loading}</>) : saved ? (<><Check size={14} style={{ color: C.save }} /> {TXT.saved}</>) : (<><Loader2 size={14} className="spin" /> {TXT.saving}</>) }
           </span>
           <a href="https://github.com/x-real-ip/open-family-finance" target="_blank" rel="noopener noreferrer" style={St.githubLink} aria-label={TXT.sourceOnGitHub} title={TXT.sourceOnGitHub}>
             <Github size={16} />
@@ -1798,7 +1857,7 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
       )}
       {renderDrawer()}
       {reportOpen && <ReportPanel settings={data.report} sel={sel} onChange={updateReport} onClose={() => setReportOpen(false)}
-        flush={() => storage.set(KEY, JSON.stringify(data))} />}
+        flush={() => saveNow()} />}
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
       {printJob && <PrintDocument job={printJob} months={printMonths} appTitle={APP_TITLE} />}
     </div>

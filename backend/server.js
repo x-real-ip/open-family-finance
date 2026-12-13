@@ -2,8 +2,9 @@
  * Open Family Finance — backend API.
  *
  * A tiny JSON-blob store on top of Postgres:
- *   GET    /api/state/:key   -> { key, value } | 404
- *   PUT    /api/state/:key   -> { key, value }   (body: { value }; new log entries get the signed-in user as "by")
+ *   GET    /api/state/:key   -> { key, value, revision } | 404
+ *   PUT    /api/state/:key   -> { key, value, revision }   (body: { value }; new log entries get the signed-in user as "by")
+ *          with If-Match: <revision> -> 409 { error: "conflict", revision } when someone else saved in between
  *   DELETE /api/state/:key   -> { key, deleted }
  *   GET    /api/health       -> { ok: true }
  *
@@ -44,6 +45,7 @@ import { authConfig, authRoutes, initAuth, requireAuth, requireAdmin } from "./a
 import { initSettings, loadSettings, describeSettings, reminderSettings, saveOverrides, saveReminders, publicConfig } from "./settings.js";
 import { readReminderStatus, sendReminderNow, startReminders } from "./reminders.js";
 import { authorName, stampLog } from "./changelog.js";
+import { readState, writeState, expectedRevision, ConflictError } from "./state.js";
 import {
   paperlessEnabled, listCorrespondents, ensureCorrespondent, listDocumentTypes, listTags,
   latestDocumentForCorrespondent, searchDocuments, getDocument,
@@ -74,9 +76,9 @@ app.get("/api/health", async (_req, res) => {
 // Get state
 app.get("/api/state/:key", async (req, res) => {
   try {
-    const r = await pool.query("SELECT key, value FROM app_state WHERE key = $1", [req.params.key]);
-    if (r.rowCount === 0) return res.status(404).json({ error: "not found" });
-    res.json(r.rows[0]);
+    const state = await readState(req.params.key);
+    if (!state) return res.status(404).json({ error: "not found" });
+    res.set("ETag", `"${state.revision}"`).json({ key: req.params.key, ...state });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "server error" });
@@ -88,17 +90,14 @@ app.put("/api/state/:key", async (req, res) => {
   try {
     let value = req.body ?? {};
     if (Array.isArray(value?.log)) {
-      const stored = await pool.query("SELECT value FROM app_state WHERE key = $1", [req.params.key]);
+      const stored = await readState(req.params.key);
       const author = authConfig.mode === "oidc" ? authorName(req.user) : null;
-      value = stampLog(value, stored.rows[0]?.value, author);
+      value = stampLog(value, stored?.value, author);
     }
-    await pool.query(
-      `INSERT INTO app_state (key, value) VALUES ($1, $2::jsonb)
-       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = now()`,
-      [req.params.key, JSON.stringify(value)]
-    );
-    res.json({ key: req.params.key, value });
+    const revision = await writeState(req.params.key, value, expectedRevision(req.get("If-Match")));
+    res.set("ETag", `"${revision}"`).json({ key: req.params.key, value, revision });
   } catch (e) {
+    if (e instanceof ConflictError) return res.status(409).json({ error: "conflict", revision: e.revision });
     console.error(e);
     res.status(500).json({ error: "server error" });
   }

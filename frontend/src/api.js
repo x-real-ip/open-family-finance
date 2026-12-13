@@ -21,8 +21,16 @@ const TOKEN = window.__ENV__?.API_TOKEN;
 export const UNAUTHORIZED_EVENT = "off:unauthorized";
 export const PAPERLESS_ENABLED = String(window.__ENV__?.PAPERLESS_ENABLED || "").toLowerCase() === "true";
 
-async function req(method, path, body) {
-  const headers = { "Content-Type": "application/json" };
+/** A save refused because someone else saved in between; `revision` is theirs. */
+export class ConflictError extends Error {
+  constructor(revision) {
+    super("conflict");
+    this.revision = revision;
+  }
+}
+
+async function req(method, path, body, extraHeaders = {}) {
+  const headers = { "Content-Type": "application/json", ...extraHeaders };
   if (TOKEN) headers["Authorization"] = `Bearer ${TOKEN}`;
   const res = await fetch(path, {
     method,
@@ -32,6 +40,10 @@ async function req(method, path, body) {
   if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (res.status === 404) return null;
   if (res.status === 204) return null;
+  if (res.status === 409) {
+    const detail = await res.json().catch(() => null);
+    throw new ConflictError(Number(detail?.revision ?? 0));
+  }
   if (!res.ok) {
     const detail = await res.json().catch(() => null);
     throw new Error(detail?.error || `API ${method} ${path} -> ${res.status}`);
@@ -39,17 +51,21 @@ async function req(method, path, body) {
   return res.json();
 }
 
+// The state blob. `revision` is the version it was loaded or last saved at:
+// set() passes it along, so the backend refuses (ConflictError) a save when
+// someone else saved in between, instead of overwriting their changes.
 export const storage = {
   async get(key) {
     const data = await req("GET", `/api/state/${encodeURIComponent(key)}`);
     if (!data) return null;
     // App expects { value } as a JSON string
-    return { key, value: JSON.stringify(data.value) };
+    return { key, value: JSON.stringify(data.value), revision: Number(data.revision ?? 0) };
   },
-  async set(key, value) {
+  async set(key, value, revision = null) {
     const obj = typeof value === "string" ? JSON.parse(value) : value;
-    await req("PUT", `/api/state/${encodeURIComponent(key)}`, obj);
-    return { key, value };
+    const headers = revision === null || revision === undefined ? {} : { "If-Match": `"${revision}"` };
+    const data = await req("PUT", `/api/state/${encodeURIComponent(key)}`, obj, headers);
+    return { key, value, revision: Number(data?.revision ?? 0) };
   },
   async delete(key) {
     await req("DELETE", `/api/state/${encodeURIComponent(key)}`);
