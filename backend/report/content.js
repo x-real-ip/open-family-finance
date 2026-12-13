@@ -194,6 +194,20 @@ export function monthTransfers(raw, month, lang = "nl") {
   return transfersOf(data, figuresFor(data.months, month), month, localeFor(lang)).rows;
 }
 
+// The edits made in the app, as a table. A "who" column only when at least
+// one edit says who made it (signing in with OpenID Connect).
+export function logTable(log, L) {
+  const who = log.some((x) => x.by);
+  const columns = who
+    ? [{ label: L.text.reportColWhen, width: 0.2, muted: true }, { label: L.text.reportColWho, width: 0.16, muted: true }, { label: L.text.sheetColLabel, width: 0.34 }, { label: L.text.reportColChange, width: 0.3 }]
+    : [{ label: L.text.reportColWhen, width: 0.22, muted: true }, { label: L.text.sheetColLabel, width: 0.42 }, { label: L.text.reportColChange, width: 0.36 }];
+  const rows = log.map((x) => {
+    const change = `${x.old || "—"} → ${x.next || "—"}`;
+    return { cells: who ? [L.dateTime(new Date(x.ts)), x.by || "—", x.label, change] : [L.dateTime(new Date(x.ts)), x.label, change] };
+  });
+  return { columns, rows };
+}
+
 // The report for `month`, looking back at the month before it.
 export function buildReportContent(raw, month, lang = "nl", timeZone = undefined) {
   const data = normalize(raw);

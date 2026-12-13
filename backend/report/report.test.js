@@ -1,7 +1,7 @@
 // Tests for the monthly report. Run with `npm test` in backend/.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildReportContent } from "./content.js";
+import { buildReportContent, logTable, localeFor } from "./content.js";
 import { renderReportPdf } from "./pdf.js";
 import { isDue, parseRecipients, reportSettings } from "./mail.js";
 import { sample } from "./fixture.js";
@@ -57,4 +57,23 @@ test("the report is due once per month, from the chosen day", () => {
   assert.equal(isDue(settings, { lastSentMonth: "2026-10" }, at("03")), "2026-11");
   assert.equal(isDue({ ...settings, enabled: false }, {}, at("03")), null);
   assert.equal(isDue(settings, { lastAttemptMonth: "2026-11", lastAttemptAt: "2026-11-03T09:30:00Z" }, at("03")), null, "a failed try waits an hour");
+});
+
+test("the edits table shows who made them, when known", () => {
+  const L = localeFor("en", "UTC");
+  const ts = Date.UTC(2026, 10, 2, 9);
+  const plain = logTable([{ ts, label: "Rent", old: "950", next: "1000" }], L);
+  assert.deepEqual(plain.columns.map((c) => c.label), ["When", L.text.sheetColLabel, "From → to"], "no who column without authors");
+  assert.equal(plain.rows[0].cells.length, 3);
+  const withWho = logTable([{ ts, label: "Rent", old: "950", next: "1000", by: "User A" }, { ts, label: "Energy", old: "", next: "120" }], L);
+  assert.equal(withWho.columns[1].label, "Who");
+  assert.deepEqual(withWho.rows.map((r) => r.cells[1]), ["User A", "—"]);
+  assert.equal(withWho.rows[1].cells[3], "— → 120");
+});
+
+test("a report with authors in the log still renders", async () => {
+  const data = sample();
+  data.log[0].by = "User A";
+  const pdf = await renderReportPdf(data, "2026-11", { lang: "en", timeZone: "UTC" });
+  assert.ok(pdf.length > 1000);
 });
