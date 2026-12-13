@@ -33,6 +33,7 @@ import {
   ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell, AreaChart, Area,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, Sankey, Rectangle, Layer,
 } from "recharts";
+import { mergeStates, changedBeyondView } from "./merge";
 import { storage, paperless, report as reportApi, settings as settingsApi, PAPERLESS_ENABLED, ConflictError } from "./api";
 import { LANG, TXT, t, getRuntimeCurrencyLocale, getRuntimeDateLocale, getRuntimeAppTitle } from "./i18n";
 import {
@@ -77,6 +78,7 @@ function sectionPersonalStyle(color) {
 
 const KEY = "open-family-finance:v1";
 const OPEN_KEY = "open-family-finance:open";
+const MONTH_KEY = "open-family-finance:month";
 const APP_TITLE = getRuntimeAppTitle();
 
 // User-defined labels get a stable auto color from a hash of the name.
@@ -369,9 +371,24 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
   const skipSaveRef = useRef(false);
   const dataRef = useRef(data);
   dataRef.current = data;
+  // The version on the server that revisionRef names, to merge with (merge.js).
+  const baseRef = useRef(null);
+  // Which month is open is per device: browsing on one device is no change
+  // for the other. Kept locally, and on the server only as a starting point.
+  const loadedRef = useRef(false);
+  loadedRef.current = loaded;
+  useEffect(() => {
+    try { window.localStorage.setItem(MONTH_KEY, data.selectedMonth); } catch { /* storage unavailable */ }
+  }, [data.selectedMonth]);
   const takeServerState = (res) => {
     revisionRef.current = res ? res.revision : 0;
-    if (res && res.value) { skipSaveRef.current = true; setData(normalize(JSON.parse(res.value))); }
+    if (!res || !res.value) return;
+    const value = normalize(JSON.parse(res.value));
+    baseRef.current = value;
+    let mine = null;
+    try { mine = loadedRef.current ? dataRef.current.selectedMonth : window.localStorage.getItem(MONTH_KEY); } catch { /* storage unavailable */ }
+    skipSaveRef.current = true;
+    setData(mine && value.months[mine] ? { ...value, selectedMonth: mine } : value);
   };
   useEffect(() => {
     let active = true;
@@ -393,23 +410,46 @@ export default function App({ user = null, isAdmin = false, onSignOut = null }) 
 
   // One save of what is on screen; a conflict stops autosaving until the
   // user chooses (see the banner). `force` saves over the other version.
+  // When someone else saved in between, their changes and these are merged
+  // if they touch different things (merge.js); only otherwise the banner.
   const saveNow = async (force = false) => {
     if (conflict !== null && !force) throw new Error("conflict");
-    const based = force ? conflict : revisionRef.current;
-    try {
-      const r = await storage.set(KEY, JSON.stringify(dataRef.current), based);
-      revisionRef.current = r.revision;
-      setConflict(null);
-      setSaved(true);
-    } catch (e) {
-      if (e instanceof ConflictError) setConflict(e.revision);
-      setSaved(false);
-      throw e;
+    let based = force ? conflict : revisionRef.current;
+    const start = dataRef.current;
+    let value = start;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await storage.set(KEY, JSON.stringify(value), based);
+        revisionRef.current = r.revision;
+        baseRef.current = value;
+        setConflict(null);
+        if (value !== start) {
+          // Merged: show the result, plus whatever was edited during the round trip.
+          const now = dataRef.current;
+          const next = now === start ? value : mergeStates(start, now, value);
+          if (!next) { setConflict(r.revision); setSaved(false); return; }
+          skipSaveRef.current = now === start;
+          setData(next);
+        }
+        setSaved(dataRef.current === start);
+        return;
+      } catch (e) {
+        if (!(e instanceof ConflictError)) { setSaved(false); throw e; }
+        let latest = null;
+        if (!force && attempt < 3) latest = await storage.get(KEY).catch(() => null);
+        const theirs = latest?.value ? normalize(JSON.parse(latest.value)) : null;
+        const merged = theirs && mergeStates(baseRef.current, value, theirs);
+        if (!merged) { setConflict(latest?.revision ?? e.revision); setSaved(false); throw e; }
+        baseRef.current = theirs;
+        based = latest.revision;
+        value = merged;
+      }
     }
   };
   useEffect(() => {
     if (!loaded) return;
     if (skipSaveRef.current) { skipSaveRef.current = false; setSaved(true); return; }
+    if (!changedBeyondView(baseRef.current, data)) { setSaved(true); return; }
     setSaved(false);
     if (conflict !== null) return;
     clearTimeout(saveTimer.current);
